@@ -8,7 +8,6 @@
  * use it to order attempts for a person to review, never to punish on its own.
  */
 import spec from './trees.json';
-import type { CamEvent } from './signals';
 
 type Leaf = { value: number; note: string };
 type Split = { feature: string; threshold: number; yes: TreeNode; no: TreeNode };
@@ -55,18 +54,69 @@ export function explain(x: Features): Explained {
   };
 }
 
-/** Camera features from camera events, as `proctor_risk.features` computes them. */
-export function cameraFeatures(events: readonly CamEvent[], minutes: number): Features {
+/** Any event: camera events from this library, or the quiz's own page events. */
+export interface QuizEvent {
+  kind: string;
+  /** ms since epoch when it started */
+  at: number;
+  /** `ms` (or `seconds`) for how long it lasted */
+  meta?: Record<string, number>;
+}
+
+/** Page events that mean the student left the quiz. */
+export const LEAVE_KINDS: ReadonlySet<string> = new Set(['visibility_hidden', 'focus_lost', 'page_reloaded', 'fullscreen_exit']);
+/** Leave events this close together are one absence (a call: hidden, full-screen exit, reload). */
+export const SAME_ABSENCE_MS = 10_000;
+
+/** How long an event lasted, in ms, from `meta.ms` or `meta.seconds`. */
+export function durationMs(e: QuizEvent): number {
+  const ms = e.meta?.ms;
+  if (typeof ms === 'number' && ms > 0) return ms;
+  const s = e.meta?.seconds;
+  return typeof s === 'number' && s > 0 ? s * 1000 : 0;
+}
+
+/** One entry per absence from the quiz page: its length in seconds (0 when not reported). */
+export function absences(events: readonly QuizEvent[]): number[] {
+  const leaves = events.filter((e) => LEAVE_KINDS.has(e.kind)).sort((a, b) => a.at - b.at);
+  const out: number[] = [];
+  let last: number | null = null;
+  for (const e of leaves) {
+    if (last === null || e.at - last > SAME_ABSENCE_MS) out.push(0);
+    out[out.length - 1] = Math.max(out[out.length - 1], durationMs(e) / 1000);
+    last = e.at + durationMs(e);
+  }
+  return out;
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Camera features from camera events (other events are ignored). */
+export function cameraFeatures(events: readonly QuizEvent[], minutes: number): Features {
   const count = (k: string) => events.filter((e) => e.kind === k).length;
   const lookAways = count('cam_look_away');
-  const noFaceMs = events.filter((e) => e.kind === 'cam_no_face').reduce((s, e) => s + (e.meta?.ms ?? 0), 0);
+  const noFaceMs = events.filter((e) => e.kind === 'cam_no_face').reduce((s, e) => s + durationMs(e), 0);
   return {
     phone_seen: count('cam_phone'),
     multi_face_events: count('cam_faces'),
     look_away_per_30m: Math.round(((lookAways * 30) / Math.max(minutes, 1)) * 100) / 100,
-    no_face_seconds: Math.round(noFaceMs / 100) / 10,
+    no_face_seconds: round1(noFaceMs / 1000),
     look_aways: lookAways,
     camera_off: count('cam_off'),
-    minutes: Math.round(minutes * 10) / 10,
+    minutes: round1(minutes),
+  };
+}
+
+/** Every feature the trees use, from camera and page events (answer timing is up to the quiz). */
+export function features(events: readonly QuizEvent[], minutes: number, slowCorrectHard = 0): Features {
+  const away = absences(events);
+  const offlineMs = events.filter((e) => e.kind === 'offline').reduce((s, e) => s + durationMs(e), 0);
+  return {
+    ...cameraFeatures(events, minutes),
+    away_count: away.length,
+    away_seconds_total: round1(away.reduce((a, b) => a + b, 0)),
+    longest_away_s: round1(Math.max(0, ...away)),
+    offline_seconds: round1(offlineMs / 1000),
+    slow_correct_hard: slowCorrectHard,
   };
 }

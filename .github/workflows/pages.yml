@@ -1,9 +1,15 @@
-# Publishes the detection screen to GitHub Pages (run by hand: Actions, Pages, Run workflow).
-# Needs Pages turned on (Settings, Pages, Source: GitHub Actions) and a public repository.
+# Publishes the examples (example quiz, detection screen) to GitHub Pages on every push to main.
+# Needs Pages turned on: Settings, Pages, Source: GitHub Actions (a public repository on the free plan).
 name: Pages
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -30,6 +36,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - run: pnpm test
       - run: pnpm models
       - run: BASE_PATH=/${{ github.event.repository.name }}/ pnpm build
       - uses: actions/upload-pages-artifact@v3

@@ -1,5 +1,20 @@
 export { CameraProctor, isAppleTouch, type FrameInfo, type ProctorOptions, type ProctorStatus } from './proctor';
-export { band, cameraFeatures, explain, FEATURES, risk, type Band, type Explained, type Features } from './risk';
+export {
+  absences,
+  band,
+  cameraFeatures,
+  durationMs,
+  explain,
+  FEATURES,
+  features,
+  LEAVE_KINDS,
+  risk,
+  SAME_ABSENCE_MS,
+  type Band,
+  type Explained,
+  type Features,
+  type QuizEvent,
+} from './risk';
 export {
   DEFAULT_LIMITS,
   SignalTracker,

@@ -18,23 +18,34 @@ Built by OSSC, Don Bosco Institute of Technology, for [OpenQZ](https://github.co
 
 The first seconds are a **calibration**: the student looks at the screen and that pose becomes "normal". Phone users always look a little down, so every check is measured from the calibration, never from a fixed angle. All limits are in `web/src/signals.ts` (`DEFAULT_LIMITS`) and can be changed per quiz.
 
-## Try the detection screen
+## Examples
+
+**Live: https://ossc-dbit.github.io/quiz-proctor-vision/** (published by the Pages workflow on every push to `main`). Open it on a laptop or a phone; it needs HTTPS for the camera, which Pages gives.
+
+| Example | What it shows |
+| --- | --- |
+| [Example quiz](web/quiz.html) | The student's side: consent, camera and calibration, 6 questions with a small camera preview, then marks, the risk score with its reasons and a timeline of everything recorded (camera, leaving the tab or app, leaving full screen). |
+| [Detection screen](web/detection.html) | What the checks see, live: face points and phone boxes on the camera, status ("Looking away 2.4 s"), meters for head turn, tilt and eyes against their limits, the event log and the live risk score. |
+
+Things to try: turn your head or look at your lap for over 3 s, hold up a phone, have someone look over your shoulder, leave the camera's view, switch tabs during the quiz.
+
+**Collect data for tuning:** run a mock quiz with club members, have some take it honestly and some act out cheating (a second phone, a helper), label each attempt on the results screen and press **Download attempt (JSON)**. Those files are what you tune the limits and trees with.
+
+Run the examples on your machine:
 
 ```bash
 cd web
 pnpm install
 pnpm models     # puts the MediaPipe runtime and models in public/mediapipe/
-pnpm dev        # open http://localhost:5173 and press Start camera
+pnpm dev        # open http://localhost:5173
 ```
 
-The screen shows the camera with the face points and phone boxes drawn on it, a live status ("Looking at the screen", "Looking away 2.4 s", "No face in view"), meters for head turn, tilt and eyes against their limits, the event log and the live risk score.
-
-**Collect data for tuning:** run a mock quiz with club members, have some take it honestly and some act out cheating (a second phone, a helper), label each session on the screen and press **Download session (JSON)**. Those files are what you tune the limits and trees with.
+To test on a phone from your laptop, the page needs HTTPS (browsers allow the camera only there and on localhost): use the Pages link, or a tunnel such as `cloudflared tunnel --url http://localhost:5173`.
 
 ## Use it in a quiz
 
 ```ts
-import { CameraProctor, cameraFeatures, explain } from 'quiz-proctor-vision';
+import { CameraProctor, explain, features } from 'quiz-proctor-vision';
 
 const events = [];
 const proctor = new CameraProctor({
@@ -50,11 +61,11 @@ await proctor.start();              // ask for the camera on the start page, bef
 // ...
 proctor.stop();
 
-explain(cameraFeatures(events, minutesTaken));
+explain(features(events, minutesTaken));   // camera + page events
 // { risk: 0.6, band: 'review_first', reasons: [{ area: 'camera', reason: 'looked away often', vote: 0.55 }, ...] }
 ```
 
-Add your own page events to the same feature object (`away_count`, `away_seconds_total`, `longest_away_s`, `offline_seconds`) and answer timing (`slow_correct_hard`) to use the other two trees.
+Push your own page events into the same list (`visibility_hidden`, `focus_lost`, `fullscreen_exit`, `page_reloaded`, `offline`, with `meta.ms`); events within 10 s of each other count as one absence. `web/src/demo/quiz.ts` shows how. Answer timing (`slow_correct_hard`) is the third argument of `features`.
 
 ## Rules for using it fairly
 
@@ -80,7 +91,8 @@ web/
   src/signals.ts     pure logic: calibration, look-aways, no face, second face, phone (unit-tested)
   src/proctor.ts     CameraProctor: opens the camera, runs MediaPipe, reports events
   src/risk.ts        risk score from src/trees.json (hand-written trees, explainable)
-  src/demo/          the detection screen
+  src/demo/          the examples: quiz.ts (example quiz), detection.ts (detection screen)
+  index.html, quiz.html, detection.html
   scripts/fetch-models.mjs
   test/              vitest
 ```

@@ -4,80 +4,42 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="On-device camera checks for online quizzes, with MediaPipe. No video leaves the device." />
-    <title>Quiz Proctor Vision: detection screen</title>
+    <title>Quiz Proctor Vision | examples</title>
     <link rel="icon" href="data:," />
   </head>
   <body>
     <header class="top">
       <div>
         <h1>Quiz Proctor Vision</h1>
-        <p class="sub">Camera checks for online quizzes, run on this device with MediaPipe. No video leaves it.</p>
+        <p class="sub">Camera checks for online quizzes, run on your device with MediaPipe. No video leaves it, and nothing is uploaded from these examples.</p>
       </div>
-      <div class="controls">
-        <button id="start" class="primary" type="button">Start camera</button>
-        <button id="stop" type="button" disabled>Stop</button>
-        <button id="recal" type="button" disabled>Recalibrate</button>
-        <label class="field">
-          Check every
-          <select id="rate">
-            <option value="150">0.15 s (demo)</option>
-            <option value="1000">1 s (quiz)</option>
-          </select>
-        </label>
-        <label class="check"><input id="draw" type="checkbox" checked /> Draw face points</label>
-      </div>
+      <a class="button" href="https://github.com/OSSC-DBIT/quiz-proctor-vision">Source on GitHub</a>
     </header>
 
-    <main class="grid">
-      <section class="stage" aria-label="Camera">
-        <div class="frame">
-          <video id="video" muted playsinline></video>
-          <canvas id="overlay" aria-hidden="true"></canvas>
-          <div id="badge" class="badge idle" role="status" aria-live="polite">Camera off</div>
-          <div id="calib" class="calib" hidden>
-            <p>Look at the screen as you would during a quiz.</p>
-            <div class="bar"><span id="calib-bar"></span></div>
-          </div>
-        </div>
-        <p id="message" class="message" role="alert"></p>
-      </section>
+    <main class="examples">
+      <a class="example" href="./quiz.html">
+        <h2>Example quiz</h2>
+        <p>Take a short quiz the way a student would: allow the camera, look at the screen for a few seconds, answer 6 questions. At the end you see your marks, the risk score with its reasons and every event that was recorded.</p>
+        <span class="go">Start the quiz</span>
+      </a>
+      <a class="example" href="./detection.html">
+        <h2>Detection screen</h2>
+        <p>See what the camera checks see, live: face points, head turn and tilt, where your eyes look, phones in view, the events as they happen and the risk score. Label a session and download it to tune the limits.</p>
+        <span class="go">Open the detection screen</span>
+      </a>
 
-      <section class="panel" aria-label="Live readings">
-        <h2>Right now</h2>
-        <dl class="readings">
-          <div><dt>Faces in view</dt><dd id="r-faces">-</dd></div>
-          <div><dt>Phone in view</dt><dd id="r-phone">-</dd></div>
-        </dl>
-        <div id="meters" class="meters"></div>
-      </section>
-
-      <section class="panel" aria-label="Risk">
-        <h2>Risk from the camera</h2>
-        <div class="risk">
-          <span id="risk-score" class="score">0.00</span>
-          <span id="risk-band" class="chip ok">ok</span>
-        </div>
-        <ul id="reasons" class="reasons"></ul>
-        <p class="hint">Only orders attempts for a person to review. Never use it to punish on its own.</p>
-      </section>
-
-      <section class="panel log" aria-label="Events">
-        <h2>Events <span id="count" class="muted"></span></h2>
-        <ol id="events" class="events"></ol>
-        <div class="collect">
-          <label class="field">
-            This session was
-            <select id="label">
-              <option value="">not labelled</option>
-              <option value="honest">honest</option>
-              <option value="cheating">cheating (acted)</option>
-            </select>
-          </label>
-          <button id="download" type="button">Download session (JSON)</button>
-        </div>
-        <p class="hint">Label sessions from a mock quiz to tune the thresholds or train a model later.</p>
+      <section class="panel tips">
+        <h2>Things to try</h2>
+        <ul>
+          <li>Turn your head or look down at your lap for more than 3 seconds.</li>
+          <li>Hold a phone up so the camera sees it.</li>
+          <li>Ask someone to look over your shoulder.</li>
+          <li>Leave the camera's view for more than 5 seconds.</li>
+          <li>In the quiz, switch to another tab or app and come back.</li>
+        </ul>
+        <p class="hint">Works in Chrome, Edge and Safari (iPhone and iPad included). The first start downloads about 10 MB of models; later starts use the browser's cache.</p>
       </section>
     </main>
-    <script type="module" src="/src/demo/main.ts"></script>
+    <script type="module" src="/src/demo/home.ts"></script>
   </body>
 </html>

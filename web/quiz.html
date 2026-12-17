@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Example quiz | Quiz Proctor Vision</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body class="quiz-body">
+    <!-- 1. before the quiz -->
+    <section id="intro" class="quiz-card">
+      <p class="crumb"><a href="./">Quiz Proctor Vision</a></p>
+      <h1>Example quiz</h1>
+      <p>6 short questions. While you answer, the camera checks run on this device:</p>
+      <ul>
+        <li>looking away from the screen for more than 3 seconds,</li>
+        <li>no face in view for more than 5 seconds,</li>
+        <li>another face in view,</li>
+        <li>a phone in view.</li>
+      </ul>
+      <p>Leaving the quiz (another tab or app, leaving full screen) is recorded too. No video leaves your device and nothing is uploaded: everything stays on this page.</p>
+      <label class="check consent"><input id="consent" type="checkbox" /> I understand, and I allow the camera for this quiz.</label>
+      <button id="begin" class="primary big" type="button" disabled>Allow camera and start</button>
+      <p id="intro-msg" class="message" role="alert"></p>
+    </section>
+
+    <!-- 2. calibration -->
+    <section id="calibrate" class="quiz-card center" hidden>
+      <h1>Look at the screen</h1>
+      <p>Hold your device as you will during the quiz and look at this text for a few seconds.</p>
+      <div class="bar wide"><span id="cal-bar"></span></div>
+      <p id="cal-msg" class="muted" role="status" aria-live="polite">Opening the camera...</p>
+    </section>
+
+    <!-- 3. the quiz -->
+    <section id="quiz" class="quiz" hidden>
+      <div class="quiz-top">
+        <span id="q-num" class="muted"></span>
+        <span id="q-status" class="dot ok" role="status" aria-live="polite">Camera on</span>
+        <span id="q-left" class="muted"></span>
+      </div>
+      <h2 id="q-text" class="q-text"></h2>
+      <div id="q-options" class="options"></div>
+      <div class="quiz-nav">
+        <button id="next" class="primary" type="button" disabled>Next</button>
+      </div>
+      <video id="pip" class="pip" muted playsinline aria-label="Your camera"></video>
+    </section>
+
+    <div id="toast" class="toast" role="alert" hidden></div>
+
+    <!-- 4. results -->
+    <section id="results" class="quiz-card wide" hidden>
+      <p class="crumb"><a href="./">Quiz Proctor Vision</a></p>
+      <h1>Your results</h1>
+      <div class="result-grid">
+        <div class="panel">
+          <h2>Marks</h2>
+          <p id="marks" class="score"></p>
+          <p id="time" class="muted"></p>
+        </div>
+        <div class="panel">
+          <h2>Risk</h2>
+          <div class="risk"><span id="risk-score" class="score"></span><span id="risk-band" class="chip"></span></div>
+          <ul id="reasons" class="reasons"></ul>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>What was recorded <span id="ev-count" class="muted"></span></h2>
+        <ol id="timeline" class="events"></ol>
+        <div class="collect">
+          <label class="field">
+            This attempt was
+            <select id="label">
+              <option value="">not labelled</option>
+              <option value="honest">honest</option>
+              <option value="cheating">cheating (acted)</option>
+            </select>
+          </label>
+          <button id="download" type="button">Download attempt (JSON)</button>
+          <a class="button" href="./quiz.html">Take it again</a>
+        </div>
+      </div>
+      <p class="hint">The risk score only orders attempts for a teacher to review. It is never proof on its own.</p>
+    </section>
+
+    <script type="module" src="/src/demo/quiz.ts"></script>
+  </body>
+</html>
