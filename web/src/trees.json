@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "about": "Hand-written cheating-risk trees (not trained). Every split sends a higher value to the riskier side, so more suspicious behaviour never lowers the score. Starting values: tune them on labelled attempts.",
+  "combine": { "mean_weight": 0.5, "max_weight": 0.5 },
+  "bands": { "review_first": 0.5, "worth_a_look": 0.3 },
+  "features": {
+    "phone_seen": "times a phone was seen by the camera",
+    "multi_face_events": "times two or more faces were in view",
+    "look_away_per_30m": "look-aways (off the calibrated pose for over 3 s) per 30 minutes",
+    "no_face_seconds": "seconds with no face in view",
+    "away_count": "times the student left the quiz page",
+    "away_seconds_total": "seconds away from the quiz page",
+    "longest_away_s": "longest single absence, in seconds",
+    "offline_seconds": "seconds without a connection",
+    "slow_correct_hard": "hard questions answered correctly after an unusually long pause"
+  },
+  "trees": {
+    "camera": {
+      "feature": "phone_seen", "threshold": 2,
+      "yes": { "value": 0.90, "note": "a phone was seen at least twice" },
+      "no": {
+        "feature": "multi_face_events", "threshold": 2,
+        "yes": { "value": 0.85, "note": "another face was in view at least twice" },
+        "no": {
+          "feature": "look_away_per_30m", "threshold": 8,
+          "yes": {
+            "feature": "no_face_seconds", "threshold": 60,
+            "yes": { "value": 0.80, "note": "looked away often and was out of frame for over a minute" },
+            "no": { "value": 0.55, "note": "looked away often" }
+          },
+          "no": {
+            "feature": "no_face_seconds", "threshold": 120,
+            "yes": { "value": 0.50, "note": "out of frame for over two minutes" },
+            "no": { "value": 0.05, "note": "camera shows nothing unusual" }
+          }
+        }
+      }
+    },
+    "leaving": {
+      "feature": "away_count", "threshold": 4,
+      "yes": {
+        "feature": "longest_away_s", "threshold": 30,
+        "yes": { "value": 0.85, "note": "left the quiz 4 or more times, once for over 30 s" },
+        "no": { "value": 0.65, "note": "left the quiz 4 or more times" }
+      },
+      "no": {
+        "feature": "away_seconds_total", "threshold": 90,
+        "yes": { "value": 0.60, "note": "away from the quiz for over 90 s in total" },
+        "no": {
+          "feature": "offline_seconds", "threshold": 120,
+          "yes": {
+            "feature": "away_count", "threshold": 1,
+            "yes": { "value": 0.55, "note": "offline for over 2 minutes and also left the quiz" },
+            "no": { "value": 0.30, "note": "offline for over 2 minutes (may be a network problem)" }
+          },
+          "no": { "value": 0.05, "note": "stayed on the quiz" }
+        }
+      }
+    },
+    "answers": {
+      "feature": "slow_correct_hard", "threshold": 3,
+      "yes": {
+        "feature": "look_away_per_30m", "threshold": 4,
+        "yes": { "value": 0.75, "note": "long pauses before correct hard answers, while looking away" },
+        "no": {
+          "feature": "away_count", "threshold": 2,
+          "yes": { "value": 0.65, "note": "long pauses before correct hard answers, after leaving the quiz" },
+          "no": { "value": 0.45, "note": "long pauses before 3 or more correct hard answers" }
+        }
+      },
+      "no": {
+        "feature": "phone_seen", "threshold": 1,
+        "yes": { "value": 0.40, "note": "a phone was seen once" },
+        "no": { "value": 0.05, "note": "answer timing looks normal" }
+      }
+    }
+  }
+}

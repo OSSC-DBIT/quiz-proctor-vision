@@ -1,0 +1,248 @@
+/* The detection screen: shows what the camera checks see, live, and the events they report. */
+import { CameraProctor, type FrameInfo, type ProctorStatus } from '../proctor';
+import { cameraFeatures, explain } from '../risk';
+import type { CamEvent, LiveState } from '../signals';
+import './style.css';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const video = $<HTMLVideoElement>('video');
+const canvas = $<HTMLCanvasElement>('overlay');
+const ctx = canvas.getContext('2d');
+const badge = $('badge');
+const message = $('message');
+const startBtn = $<HTMLButtonElement>('start');
+const stopBtn = $<HTMLButtonElement>('stop');
+const recalBtn = $<HTMLButtonElement>('recal');
+const rate = $<HTMLSelectElement>('rate');
+const drawBox = $<HTMLInputElement>('draw');
+
+const ASSETS = `${import.meta.env.BASE_URL}mediapipe`.replace(/\/{2,}/g, '/');
+const LABEL: Record<CamEvent['kind'], string> = {
+  cam_look_away: 'Looked away',
+  cam_no_face: 'No face in view',
+  cam_faces: 'Another face in view',
+  cam_phone: 'Phone in view',
+  cam_off: 'Camera turned off',
+};
+
+let proctor: CameraProctor | null = null;
+let events: CamEvent[] = [];
+let startedAt = 0;
+
+/* ---------------------------------------------------------------- live readings */
+
+interface Meter {
+  key: 'yaw' | 'pitch' | 'down' | 'side';
+  label: string;
+  unit: string;
+  max: number;
+  limit: number;
+  abs: boolean;
+}
+
+function meters(p: CameraProctor): Meter[] {
+  const L = p.tracker.limits;
+  return [
+    { key: 'yaw', label: 'Head turned', unit: ' deg', max: 60, limit: L.yawDeg, abs: true },
+    { key: 'pitch', label: 'Head tilted', unit: ' deg', max: 50, limit: L.pitchDeg, abs: true },
+    { key: 'down', label: 'Eyes down', unit: '', max: 1, limit: L.gazeDown, abs: false },
+    { key: 'side', label: 'Eyes to the side', unit: '', max: 1, limit: L.gazeSide, abs: false },
+  ];
+}
+
+function buildMeters(p: CameraProctor) {
+  const box = $('meters');
+  box.replaceChildren();
+  for (const m of meters(p)) {
+    const row = document.createElement('div');
+    row.className = 'meter';
+    row.innerHTML = `<div class="meter-head"><span>${m.label}</span><span id="m-${m.key}-v">-</span></div>
+      <div class="meter-track"><span id="m-${m.key}-bar"></span><i id="m-${m.key}-lim"></i></div>`;
+    box.appendChild(row);
+    $(`m-${m.key}-lim`).style.left = `${(m.limit / m.max) * 100}%`;
+    $(`m-${m.key}-lim`).title = `counts above ${m.limit}${m.unit}`;
+  }
+}
+
+function showMeters(p: CameraProctor, s: LiveState) {
+  for (const m of meters(p)) {
+    const raw = s.offsets?.[m.key];
+    const v = raw === undefined ? null : m.abs ? Math.abs(raw) : raw;
+    $(`m-${m.key}-v`).textContent = v === null ? '-' : m.unit ? `${v.toFixed(0)}${m.unit}` : v.toFixed(2);
+    const bar = $(`m-${m.key}-bar`);
+    bar.style.width = `${v === null ? 0 : Math.max(0, Math.min(1, v / m.max)) * 100}%`;
+    bar.classList.toggle('over', v !== null && v > m.limit);
+  }
+}
+
+const STATUS_TEXT: Record<LiveState['status'], string> = {
+  calibrating: 'Calibrating',
+  ok: 'Looking at the screen',
+  looking_away: 'Looking away',
+  no_face: 'No face in view',
+  multi_face: 'More than one face',
+};
+
+function showState(s: LiveState, faces: number) {
+  const secs = s.episodeMs ? ` ${(s.episodeMs / 1000).toFixed(1)} s` : '';
+  badge.textContent = s.status === 'calibrating' ? `Calibrating ${Math.round(s.calibration * 100)}%` : `${STATUS_TEXT[s.status]}${secs}`;
+  badge.className = `badge ${s.status}${s.phone ? ' phone' : ''}`;
+  if (s.phone) badge.textContent += ' | phone seen';
+  $('calib').hidden = s.status !== 'calibrating';
+  $('calib-bar').style.width = `${s.calibration * 100}%`;
+  $('r-faces').textContent = String(faces);
+  $('r-phone').textContent = s.phone ? 'Yes' : 'No';
+}
+
+/* ---------------------------------------------------------------- drawing */
+
+function draw(info: FrameInfo) {
+  if (!ctx) return;
+  const w = video.videoWidth;
+  const h = video.videoHeight;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  ctx.clearRect(0, 0, w, h);
+  if (drawBox.checked) {
+    info.faces.forEach((points, i) => {
+      ctx.fillStyle = i === 0 ? 'rgba(80, 220, 160, 0.85)' : 'rgba(255, 90, 90, 0.9)';
+      for (const p of points) ctx.fillRect(p.x * w - 1, p.y * h - 1, 2, 2);
+    });
+  }
+  if (info.phones) lastPhones = info.phones;
+  for (const d of lastPhones) {
+    const b = d.boundingBox;
+    if (!b) continue;
+    ctx.strokeStyle = '#ffb020';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(b.originX, b.originY, b.width, b.height);
+  }
+}
+let lastPhones: NonNullable<FrameInfo['phones']> = [];
+
+/* ---------------------------------------------------------------- events and risk */
+
+function addEvent(e: CamEvent) {
+  events = [...events, e];
+  const li = document.createElement('li');
+  li.className = e.kind;
+  const t = new Date(e.at).toLocaleTimeString();
+  const extra = e.meta?.ms ? ` for ${(e.meta.ms / 1000).toFixed(1)} s` : e.meta?.score ? ` (score ${e.meta.score})` : e.meta?.n ? ` (${e.meta.n} faces)` : '';
+  li.innerHTML = `<time>${t}</time><span></span>`;
+  (li.lastChild as HTMLElement).textContent = `${LABEL[e.kind]}${extra}`;
+  $('events').prepend(li);
+  $('count').textContent = `(${events.length})`;
+  showRisk();
+}
+
+function features() {
+  const minutes = startedAt ? (Date.now() - startedAt) / 60000 : 0;
+  return cameraFeatures(events, minutes);
+}
+
+function showRisk() {
+  const x = features();
+  const e = explain(x);
+  $('risk-score').textContent = e.risk.toFixed(2);
+  const chip = $('risk-band');
+  chip.textContent = e.band.replace(/_/g, ' ');
+  chip.className = `chip ${e.band}`;
+  const list = $('reasons');
+  list.replaceChildren(
+    ...e.reasons
+      .filter((r) => r.area === 'camera' || r.vote > 0.05)
+      .map((r) => {
+        const li = document.createElement('li');
+        li.textContent = `${r.area}: ${r.reason} (${r.vote.toFixed(2)})`;
+        return li;
+      }),
+  );
+}
+
+/* ---------------------------------------------------------------- controls */
+
+function setButtons(running: boolean) {
+  startBtn.disabled = running;
+  stopBtn.disabled = !running;
+  recalBtn.disabled = !running;
+  rate.disabled = running;
+}
+
+function onStatus(s: ProctorStatus, detail?: string) {
+  const text: Partial<Record<ProctorStatus, string>> = {
+    starting: 'Opening the camera and loading the models...',
+    denied: 'Camera permission was refused. Allow the camera for this site in the browser settings and try again.',
+    unsupported: 'This browser cannot open the camera here (it needs HTTPS or localhost).',
+    error: detail ?? 'Something went wrong.',
+  };
+  message.textContent = text[s] ?? (detail && s === 'running' ? detail : '');
+  if (s === 'starting') badge.textContent = 'Starting';
+  if (s !== 'running' && s !== 'starting') {
+    setButtons(false);
+    if (s !== 'stopped') badge.textContent = 'Camera off';
+  }
+}
+
+startBtn.addEventListener('click', async () => {
+  setButtons(true);
+  events = [];
+  lastPhones = [];
+  $('events').replaceChildren();
+  $('count').textContent = '';
+  startedAt = Date.now();
+  proctor = new CameraProctor({
+    assetBase: ASSETS,
+    video,
+    faceEveryMs: Number(rate.value),
+    phoneEveryMs: 1000,
+    onEvent: addEvent,
+    onStatus,
+    onFrame: (info) => {
+      showState(info.state, info.frame.faces);
+      if (proctor) showMeters(proctor, info.state);
+      draw(info);
+    },
+  });
+  buildMeters(proctor);
+  showRisk();
+  const s = await proctor.start();
+  if (s !== 'running') setButtons(false);
+});
+
+stopBtn.addEventListener('click', () => {
+  proctor?.stop();
+  video.srcObject = null;
+  ctx?.clearRect(0, 0, canvas.width, canvas.height);
+  badge.className = 'badge idle';
+  badge.textContent = 'Camera off';
+  setButtons(false);
+});
+
+recalBtn.addEventListener('click', () => proctor?.tracker.recalibrate());
+
+$('download').addEventListener('click', () => {
+  const x = features();
+  const session = {
+    tool: 'quiz-proctor-vision',
+    label: $<HTMLSelectElement>('label').value || null,
+    started_at: startedAt ? new Date(startedAt).toISOString() : null,
+    ended_at: new Date().toISOString(),
+    user_agent: navigator.userAgent,
+    limits: proctor?.tracker.limits ?? null,
+    features: x,
+    explanation: explain(x),
+    events: events.map((e) => ({ ...e, at: new Date(e.at).toISOString() })),
+  };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' }));
+  a.download = `proctor-session-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+setInterval(() => {
+  if (proctor?.currentStatus === 'running') showRisk(); // look-aways per 30 min change with time
+}, 5000);
+showRisk();

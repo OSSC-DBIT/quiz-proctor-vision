@@ -1,0 +1,353 @@
+:root {
+  --bg: #f6f3ea;
+  --card: #ffffff;
+  --ink: #1f1320;
+  --muted: #6b5d67;
+  --line: #e4dccb;
+  --brand: #3b142a;
+  --accent: #d1336e;
+  --ok: #138a5b;
+  --warn: #b26a00;
+  --bad: #c0272d;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1a0f17;
+    --card: #26171f;
+    --ink: #f3efda;
+    --muted: #b9a9b3;
+    --line: #3d2a35;
+    --brand: #f3efda;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem clamp(1rem, 3vw, 2rem);
+  border-bottom: 1px solid var(--line);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  color: var(--brand);
+}
+
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.sub,
+.hint,
+.muted {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.sub {
+  margin: 0.2rem 0 0;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+button,
+select {
+  font: inherit;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  padding: 0.5rem 0.9rem;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+button:disabled,
+select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.field,
+.check {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.grid {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem clamp(1rem, 3vw, 2rem) 2rem;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  grid-template-areas:
+    'stage readings'
+    'stage risk'
+    'log log';
+}
+
+@media (max-width: 860px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'stage' 'readings' 'risk' 'log';
+  }
+}
+
+.stage {
+  grid-area: stage;
+}
+
+.panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1rem;
+  min-width: 0;
+}
+
+.panel[aria-label='Live readings'] {
+  grid-area: readings;
+}
+
+.panel[aria-label='Risk'] {
+  grid-area: risk;
+}
+
+.log {
+  grid-area: log;
+}
+
+.frame {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: #120a10;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+/* mirrored, like a selfie camera; the overlay is mirrored with it */
+#video,
+#overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: scaleX(-1);
+}
+
+.badge {
+  position: absolute;
+  left: 0.75rem;
+  top: 0.75rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.badge.ok {
+  background: var(--ok);
+}
+
+.badge.looking_away,
+.badge.calibrating {
+  background: var(--warn);
+}
+
+.badge.no_face,
+.badge.multi_face,
+.badge.phone {
+  background: var(--bad);
+}
+
+.calib {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 0.75rem 1rem 1rem;
+  color: #fff;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+}
+
+.calib p {
+  margin: 0 0 0.5rem;
+}
+
+.bar,
+.meter-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.25);
+  overflow: hidden;
+}
+
+.bar span,
+.meter-track span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ok);
+  transition: width 0.15s;
+}
+
+.meter-track span.over {
+  background: var(--bad);
+}
+
+.meter-track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--ink);
+  opacity: 0.6;
+}
+
+.meters {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  margin-bottom: 0.25rem;
+}
+
+.readings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.readings dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.readings dd {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+
+.message {
+  min-height: 1.2em;
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.risk {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.score {
+  font-size: 2.2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: #fff;
+}
+
+.chip.ok {
+  background: var(--ok);
+}
+
+.chip.worth_a_look {
+  background: var(--warn);
+}
+
+.chip.review_first {
+  background: var(--bad);
+}
+
+.reasons {
+  padding-left: 1.1rem;
+  font-size: 0.9rem;
+}
+
+.events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+
+.events li {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+
+.events time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.events li.cam_phone span,
+.events li.cam_faces span {
+  color: var(--bad);
+  font-weight: 700;
+}
+
+.collect {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-top: 1rem;
+}

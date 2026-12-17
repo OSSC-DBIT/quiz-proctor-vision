@@ -1,0 +1,9 @@
+[
+  { "name": "honest student", "x": {}, "band": "ok" },
+  { "name": "phone call, came back", "x": { "away_count": 1, "away_seconds_total": 75, "longest_away_s": 75 }, "band": "ok" },
+  { "name": "flaky Wi-Fi", "x": { "offline_seconds": 180 }, "band": "ok" },
+  { "name": "second phone", "x": { "look_away_per_30m": 11, "slow_correct_hard": 4, "phone_seen": 1 }, "band": "review_first" },
+  { "name": "friend helping", "x": { "multi_face_events": 3, "no_face_seconds": 40 }, "band": "review_first" },
+  { "name": "phone seen twice", "x": { "phone_seen": 2 }, "band": "review_first" },
+  { "name": "looked away often", "x": { "look_away_per_30m": 9 }, "band": "worth_a_look" }
+]
