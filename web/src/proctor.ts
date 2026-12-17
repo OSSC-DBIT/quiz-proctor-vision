@@ -90,8 +90,14 @@ export class CameraProctor {
         this.ownStream = true;
       }
     } catch (e) {
-      const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
-      return this.setStatus(denied ? 'denied' : 'error', e instanceof Error ? e.message : String(e));
+      const name = e instanceof DOMException ? e.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError') return this.setStatus('denied', 'The camera was not allowed.');
+      const why: Record<string, string> = {
+        NotFoundError: 'No camera was found on this device.',
+        NotReadableError: 'The camera is in use by another app. Close it and try again.',
+        OverconstrainedError: 'This camera cannot be used here.',
+      };
+      return this.setStatus('error', why[name] ?? (e instanceof Error ? e.message : String(e)));
     }
     this.stream.getVideoTracks()[0]?.addEventListener('ended', () => {
       this.emit([{ kind: 'cam_off', at: Date.now() }]);
