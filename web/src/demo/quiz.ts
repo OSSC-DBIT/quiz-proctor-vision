@@ -148,8 +148,8 @@ $('begin').addEventListener('click', () => {
   proctor = new CameraProctor({
     assetBase: ASSETS,
     video: $<HTMLVideoElement>('pip'),
-    faceEveryMs: 500,
-    phoneEveryMs: 1000,
+    faceEveryMs: 250,
+    phoneEveryMs: 500,
     // quiz.html?phone=cpu runs the phone detector on the CPU (int8 model), to compare with the GPU
     phoneDelegate: new URLSearchParams(location.search).get('phone') === 'cpu' ? 'CPU' : 'auto',
     onEvent: record,
@@ -169,7 +169,7 @@ $('begin').addEventListener('click', () => {
         }
       }
     },
-    onFrame: ({ state, light }) => {
+    onFrame: ({ state, light, timing }) => {
       screenLight.update(light.light);
       if (phase === 'calibrate') {
         $('cal-bar').style.width = `${state.calibration * 100}%`;
@@ -179,7 +179,7 @@ $('begin').addEventListener('click', () => {
       } else if (phase === 'quiz') {
         const dot = $('q-status');
         dot.textContent = state.phone ? 'Phone in view' : state.hand ? 'Hand in view' : STATUS_TEXT[state.status];
-        if (DEBUG) dot.textContent += ` | phone ${proctor?.phoneDetector ? state.phoneScore.toFixed(2) : 'detector off'}`;
+        if (DEBUG) dot.textContent += ` | phone ${proctor?.phoneDetector ? state.phoneScore.toFixed(2) : 'detector off'} | ${timing.perSecond.toFixed(1)}/s, phone ${Math.round(timing.phoneMs)} ms`;
         dot.className = `dot ${state.phone || state.hand ? 'phone' : state.status}`;
       }
     },

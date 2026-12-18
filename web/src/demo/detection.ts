@@ -226,7 +226,7 @@ startBtn.addEventListener('click', async () => {
     enhance: enhanceBox.checked ? 'auto' : 'off',
     phoneDelegate: new URLSearchParams(location.search).get('phone') === 'cpu' ? 'CPU' : 'auto',
     faceEveryMs: Number(rate.value),
-    phoneEveryMs: 1000,
+    phoneEveryMs: 500,
     onEvent: addEvent,
     onStatus,
     onFrame: (info) => {
@@ -236,6 +236,7 @@ startBtn.addEventListener('click', async () => {
       showState(info.state, info.frame.faces);
       if (proctor) showMeters(proctor, info.state);
       showLight(info);
+      $('r-speed').textContent = `${info.timing.perSecond.toFixed(1)} checks/s, phone ${Math.round(info.timing.phoneMs)} ms`;
       draw(info);
     },
   });

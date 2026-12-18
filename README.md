@@ -15,7 +15,7 @@ Built by OSSC, Don Bosco Institute of Technology, for [OpenQZ](https://github.co
 | `cam_look_away` | head turned 20 degrees or eyes to one side for 3 s or more; looking up to think is never counted |
 | `cam_no_face` | no face in view for 3 s or more |
 | `cam_faces` | another face in view for 1 s |
-| `cam_phone` | a phone seen once at 0.45 or more, or at 0.25 in 2 of the last 3 checks, or at only 0.1 while a hand is held up. Checked every second on the whole frame and on two zoomed crops beside the face, where a phone is held (EfficientDet-Lite2; "remote", the detector's usual confusion for a phone, counts at 70%) |
+| `cam_phone` | a phone seen once at 0.45 or more, or at 0.25 in 2 of the last 3 checks, or at only 0.1 while a hand is held up. Checked every 0.5 s (sooner right after something phone-like) on the whole frame and on two zoomed crops beside the face, where a phone is held (EfficientDet-Lite2; "remote", the detector's usual confusion for a phone, counts at 70%) |
 | `cam_hand` | a hand held up in view for 2 s or more (MediaPipe Hand Landmarker); three times puts an attempt in "review first" |
 | `cam_talking` | the mouth moving as if talking for 3 s or more |
 | `cam_poor_light` | the light was too poor to check for 10 s or more (dark, or a window behind): recorded instead of "no face", so bad lighting is never blamed on the student |
@@ -66,7 +66,8 @@ import { CameraProctor, explain, features } from 'quiz-proctor-vision';
 const events = [];
 const proctor = new CameraProctor({
   assetBase: '/mediapipe',          // where `pnpm models` put the files
-  faceEveryMs: 500,                 // enough to see a mouth move; 1000 keeps old phones cooler
+  faceEveryMs: 250,                 // the default; the loop slows itself down on slow phones
+  phoneEveryMs: 500,                // a phone shows up in about half a second to a second
   onEvent: (e) => {
     events.push(e);
     sendToYourServer(e);            // e.g. { kind: 'cam_look_away', at: 1734440000000, meta: { ms: 4200 } }

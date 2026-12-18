@@ -1,4 +1,4 @@
-export { CameraProctor, isAppleTouch, type ExposureControl, type FrameInfo, type LightInfo, type ProctorOptions, type ProctorStatus } from './proctor';
+export { CameraProctor, isAppleTouch, type ExposureControl, type FrameInfo, type LightInfo, type ProctorOptions, type ProctorStatus, type Timing } from './proctor';
 export {
   DEFAULT_LIGHT,
   applyLut,

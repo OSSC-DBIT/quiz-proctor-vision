@@ -34,8 +34,19 @@ export interface LightInfo {
   exposure: ExposureControl;
 }
 
+/** How long checks take on this device. */
+export interface Timing {
+  /** the last check, ms (face, plus phone and hands when they ran) */
+  checkMs: number;
+  /** a running average of phone and hand checks, ms */
+  phoneMs: number;
+  /** checks per second actually reached */
+  perSecond: number;
+}
+
 export interface FrameInfo {
   frame: Frame;
+  timing: Timing;
   state: LiveState;
   /** face points of every face, for drawing (0..1 of the frame) */
   faces: NormalizedLandmark[][];
@@ -51,9 +62,12 @@ export interface FrameInfo {
 export interface ProctorOptions {
   /** where the `wasm/` folder and model files are served */
   assetBase?: string;
-  /** face check interval; 500 ms is enough to see a mouth moving, 1000 ms keeps old phones cooler */
+  /**
+   * Face check interval (default 250 ms). The real interval adapts: the loop always rests at least
+   * as long as the last check took, so a slow phone checks less often instead of stuttering.
+   */
   faceEveryMs?: number;
-  /** phone check interval (the object detector is heavier) */
+  /** phone (and hand) check interval (default 500 ms); a phone shows up within about one interval */
   phoneEveryMs?: number;
   /** turn the phone detector off */
   detectPhones?: boolean;
@@ -111,10 +125,12 @@ export class CameraProctor {
   private exposureCaps: Record<string, unknown> = {};
   private compensation = 0;
   private lastExposureAt = 0;
+  private timing: Timing = { checkMs: 0, phoneMs: 0, perSecond: 0 };
+  private lastCheckAt = 0;
   private readonly onVisibility = () => this.visibilityChanged();
 
   constructor(opts: ProctorOptions = {}) {
-    this.opts = { assetBase: '/mediapipe', faceEveryMs: 500, phoneEveryMs: 1000, detectPhones: true, delegate: 'auto', phoneModel: 'lite2', enhance: 'auto', faceExposure: true, phoneCrops: true, detectHands: true, ...opts };
+    this.opts = { assetBase: '/mediapipe', faceEveryMs: 250, phoneEveryMs: 500, detectPhones: true, delegate: 'auto', phoneModel: 'lite2', enhance: 'auto', faceExposure: true, phoneCrops: true, detectHands: true, ...opts };
     this.tracker = new SignalTracker(opts.limits);
   }
 
@@ -281,15 +297,20 @@ export class CameraProctor {
 
   private loop = () => {
     if (this.status !== 'running') return;
+    const t0 = performance.now();
     try {
       this.check();
     } catch (e) {
       this.opts.onStatus?.('running', `A frame could not be read: ${e instanceof Error ? e.message : String(e)}`);
     }
-    this.timer = setTimeout(this.loop, this.opts.faceEveryMs);
+    // Rest at least as long as the check took: at most half the time goes to checking, so a slow
+    // phone checks less often instead of freezing the page.
+    const took = performance.now() - t0;
+    this.timer = setTimeout(this.loop, Math.max(this.opts.faceEveryMs - took, took, 16));
   };
 
   private check() {
+    const checkStart = performance.now();
     const video = this.video;
     if (!video || !this.face || this.hidden || video.readyState < 2 || !video.videoWidth) return;
 
@@ -336,8 +357,11 @@ export class CameraProctor {
 
     let phones: PhoneHit[] | null = null;
     let hands: FrameInfo['hands'] = null;
-    if ((this.phone || this.hand) && frame.t - this.lastPhoneAt >= this.opts.phoneEveryMs) {
+    // phone and hand checks: due every phoneEveryMs, or later when they are slow on this device
+    const phoneDue = Math.max(this.opts.phoneEveryMs, this.timing.phoneMs * 2);
+    if ((this.phone || this.hand) && frame.t - this.lastPhoneAt >= phoneDue) {
       this.lastPhoneAt = frame.t;
+      const p0 = performance.now();
       if (this.phone) {
         phones = this.findPhones(this.phone, this.work, W, H, next);
         frame.phone = Math.max(0, ...phones.map((p) => p.score));
@@ -350,11 +374,20 @@ export class CameraProctor {
           return Math.min(...ys) < 0.85 && Math.max(...ys) - Math.min(...ys) > 0.08;
         }).length;
       }
+      const took = performance.now() - p0;
+      this.timing.phoneMs = this.timing.phoneMs ? this.timing.phoneMs * 0.7 + took * 0.3 : took;
+      // something phone-like or a hand: look again on the next tick, to confirm it quickly
+      if ((frame.phone ?? 0) >= 0.1 || (frame.hands ?? 0) > 0) this.lastPhoneAt = frame.t - phoneDue + this.opts.faceEveryMs;
     }
     this.steerExposure(light, W, H);
     this.emit(this.tracker.push(frame));
+    const now = performance.now();
+    if (this.lastCheckAt) this.timing.perSecond = this.timing.perSecond * 0.8 + (1000 / Math.max(1, now - this.lastCheckAt)) * 0.2;
+    this.timing.checkMs = now - checkStart;
+    this.lastCheckAt = now;
     this.opts.onFrame?.({
       frame,
+      timing: { ...this.timing },
       state: this.tracker.state,
       faces: r.faceLandmarks,
       phones,
