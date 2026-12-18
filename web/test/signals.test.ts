@@ -155,6 +155,37 @@ describe('people, phones and talking', () => {
   });
 });
 
+describe('poor light', () => {
+  it('records no face in the dark as poor lighting, never as no face', () => {
+    const tr = calibrated();
+    tr.push({ t: 10_000, faces: 0, light: 'dark' });
+    expect(tr.state.status).toBe('poor_light');
+    expect(tr.state.poorLight).toBe(true);
+    let out = tr.push({ t: 25_000, faces: 0, light: 'backlit' });
+    out = out.concat(tr.push(still(26_000, { light: 'good' })));
+    expect(out).toEqual([{ kind: 'cam_poor_light', at: 10_000, meta: { ms: 16_000 } }]);
+    // in good light the same gap is no face
+    tr.push({ t: 30_000, faces: 0, light: 'good' });
+    expect(tr.push(still(34_000))).toEqual([{ kind: 'cam_no_face', at: 30_000, meta: { ms: 4000 } }]);
+  });
+
+  it('does not count a few seconds of poor light', () => {
+    const tr = calibrated();
+    tr.push(still(10_000, { light: 'dark' }));
+    expect(tr.push(still(15_000, { light: 'good' }))).toEqual([]);
+  });
+
+  it('ignores the eyes in poor light, but still counts the head', () => {
+    const tr = calibrated();
+    tr.push(still(10_000, { down: 0.75, light: 'backlit' })); // eyes only: not trusted
+    expect(tr.state.status).toBe('ok');
+    expect(tr.push(still(13_000, { light: 'good' }))).toEqual([]);
+    tr.push(still(20_000, { pitch: -32, nose: 0.55, light: 'dark' })); // head down: still counts
+    expect(tr.state.status).toBe('looking_down');
+    expect(tr.push(still(23_000, { light: 'good' }))).toEqual([{ kind: 'cam_look_down', at: 20_000, meta: { ms: 3000 } }]);
+  });
+});
+
 describe('calibration and flushing', () => {
   it('calibrates over time, not over a fixed number of frames', () => {
     const tr = new SignalTracker();

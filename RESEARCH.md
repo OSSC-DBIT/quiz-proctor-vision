@@ -34,11 +34,32 @@ Speaking moves the jaw several times a second; a yawn or an open mouth does not.
 **How common cheating is.**
 A review of 19 studies (Newton and Essex, Journal of Academic Ethics 2023, 4,672 students) found 44.7% of students admitted cheating in online exams, and that this is likely under-reported. Strict defaults are reasonable; review by a person keeps them fair.
 
+## Lighting
+
+**Bad lighting is the best-known way automated proctoring fails students.**
+A study of about 357 students' proctoring reports found that students with darker skin tones, and Black students, were significantly more likely to be flagged for instructor review (Yoder-Himes et al., Frontiers in Education 2022). Students have reported being told their lighting was too poor to identify them even in bright rooms, and the University of Wisconsin-Madison turned off an exam-pause feature after its proctoring tool failed to register darker-skinned students' faces. A face detector that loses a face in poor light must therefore never be read as "the student left".
+*So:* no face in poor light is recorded as `cam_poor_light`, never `cam_no_face`, and eye direction is ignored in poor light (head direction still counts). Poor light for over 2 minutes is worth a look (0.4), not more.
+
+**Backlight is an exposure problem.**
+A camera exposes for the whole scene, so a bright window behind the student leaves the face underexposed, and front cameras handle this worse than rear ones (Xiaomi support notes). Cameras solve it by metering exposure on the detected face (Apple's dynamic exposure metering patents; AVFoundation's face-driven auto-exposure, which Apple documents as better for darker skin tones and backlit subjects).
+*So:* where the browser exposes the camera controls (the Image Capture constraints `exposureMode`, `pointsOfInterest` and `exposureCompensation`, mostly Chrome on Android), the library meters on the face box and raises exposure compensation step by step while the face is dark, and lowers it again in good light.
+
+**Enhancing the frame before detection helps detectors a lot.**
+On the DARK FACE benchmark (faces at night), enhancement before detection roughly doubled average precision: DSFD from 17.1% to 34.0% and RetinaFace from 15.3% to 26.0% with R2RNet, and similar gains with EnlightenGAN and MBLLEN. Classic, cheap methods work in the same direction: adaptive gamma correction for dark images, and CLAHE (contrast-limited adaptive histogram equalisation) for uneven light, whose clip limit stops noise being amplified (Zuiderveld 1994; used for drivers' faces under uneven sunlight).
+*So:* every frame is measured (face brightness against background, in a box around the last face); a dark frame gets gamma (aimed at brightness 125), a backlit one CLAHE, a dark and backlit one both. If no face is found in a dim frame that was not enhanced, it is enhanced and checked once more. The deep models are too heavy for a phone browser at two checks a second; gamma and CLAHE take milliseconds on a 480 px frame.
+
+**The screen can light the face.**
+Phones without a front flash use the screen as one ("screen flash", Android Camera2 guidelines; Samsung's selfie flash).
+*So:* the examples turn the page white after 2 s of dark or backlit frames, and back after 5 s of good light.
+
+**Tell the student how to fix it.**
+Before the quiz, the calibration screen says what is wrong ("There is bright light behind you...") while the camera runs.
+
 ## How the trees use it
 
 | Tree | Strongest signal | Weakest counted signal |
 | --- | --- | --- |
-| presence | a phone seen twice (0.95) | out of view for a minute (0.45) |
+| presence | a phone seen twice (0.95) | lighting too poor for 2 minutes (0.4) |
 | gaze | glance bursts in 2+ minutes with many looks down (0.9) | out of view for 20 s (0.3) |
 | leaving | left 4+ times, once for 30 s (0.9) | offline 2 minutes (0.25) |
 | answers | slow correct hard answers with glance bursts (0.85) | one slow correct hard answer (0.3) |
@@ -58,3 +79,15 @@ The score is 0.4 x the trees' average + 0.6 x the strongest tree, so one strong 
 - TensorFlow. Object detection with TensorFlow Lite Model Maker (EfficientDet-Lite accuracy). https://ai.google.dev/edge/lite/libraries/modify/object_detection
 - Newton, Essex (2023). How common is cheating in online exams and did it increase during the COVID-19 pandemic? *Journal of Academic Ethics*. https://link.springer.com/10.1007/s10805-023-09485-5
 - Janison. Common ways students cheat at online assessments. https://janison.com/resources/post/6-common-ways-students-cheat-at-online-assessments
+- Yoder-Himes et al. (2022). Racial, skin tone, and sex disparities in automated proctoring software. *Frontiers in Education*. https://doi.org/10.3389/feduc.2022.881449
+- Inside Higher Ed (2021). UW-Madison changes use of Honorlock after complaints. https://insidehighered.com/node/22087
+- Christian Science Monitor (2020). Online exams raise concerns of racial bias in facial recognition. https://www.csmonitor.com/Technology/2020/1117/Online-exams-raise-concerns-of-racial-bias-in-facial-recognition
+- Xiaomi support. Why the front camera looks grey in backlit scenes. https://www.mi.com/global/support/faq/details/KA-256843
+- Brunner (Apple). Dynamic exposure metering based on face detection. US patent 8,494,357. https://patents.google.com/patent/US8494357
+- Apple. AVCaptureDevice isFaceDrivenAutoExposureEnabled. https://developer.apple.com/documentation/avfoundation/avcapturedevice/isfacedrivenautoexposureenabled
+- W3C. MediaStream Image Capture: implementation status. https://github.com/w3c/mediacapture-image/blob/main/implementation-status.md
+- Hai et al. (2021). R2RNet: low-light image enhancement via real-low to real-normal network (DARK FACE results). https://arxiv.org/abs/2106.14501
+- Li et al. (2021). Low-light image and video enhancement using deep learning: a survey. https://arxiv.org/abs/2104.10729
+- Zuiderveld (1994). Contrast limited adaptive histogram equalization. *Graphics Gems IV*.
+- Android Developers. Screen flash implementation guidelines. https://developer.android.com/media/camera/camera2/screen-flash-implementation-guidelines
+- Google. Monk Skin Tone Scale. https://skintone.google

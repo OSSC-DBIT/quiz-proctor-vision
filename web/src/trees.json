@@ -1,8 +1,14 @@
 {
-  "version": 2,
+  "version": 3,
   "about": "Hand-written cheating-risk trees (not trained), set from published research: see RESEARCH.md. Every split sends a higher value to the riskier side, so more suspicious behaviour never lowers the score. Tune on labelled attempts.",
-  "combine": { "mean_weight": 0.4, "max_weight": 0.6 },
-  "bands": { "review_first": 0.5, "worth_a_look": 0.25 },
+  "combine": {
+    "mean_weight": 0.4,
+    "max_weight": 0.6
+  },
+  "bands": {
+    "review_first": 0.5,
+    "worth_a_look": 0.25
+  },
   "features": {
     "phone_seen": "times a phone was seen by the camera",
     "multi_face_events": "times another person was in view",
@@ -15,28 +21,64 @@
     "away_seconds_total": "seconds away from the quiz page",
     "longest_away_s": "longest single absence, in seconds",
     "offline_seconds": "seconds without a connection",
-    "slow_correct_hard": "hard questions answered correctly after an unusually long pause"
+    "slow_correct_hard": "hard questions answered correctly after an unusually long pause",
+    "poor_light_seconds": "seconds the light was too poor to check (dark, or backlit)"
   },
   "trees": {
     "presence": {
-      "feature": "phone_seen", "threshold": 2,
-      "yes": { "value": 0.95, "note": "a phone was seen at least twice" },
+      "feature": "phone_seen",
+      "threshold": 2,
+      "yes": {
+        "value": 0.95,
+        "note": "a phone was seen at least twice"
+      },
       "no": {
-        "feature": "multi_face_events", "threshold": 2,
-        "yes": { "value": 0.9, "note": "another person was in view at least twice" },
+        "feature": "multi_face_events",
+        "threshold": 2,
+        "yes": {
+          "value": 0.9,
+          "note": "another person was in view at least twice"
+        },
         "no": {
-          "feature": "phone_seen", "threshold": 1,
-          "yes": { "value": 0.75, "note": "a phone was seen once" },
+          "feature": "phone_seen",
+          "threshold": 1,
+          "yes": {
+            "value": 0.75,
+            "note": "a phone was seen once"
+          },
           "no": {
-            "feature": "multi_face_events", "threshold": 1,
-            "yes": { "value": 0.6, "note": "another person was in view once" },
+            "feature": "multi_face_events",
+            "threshold": 1,
+            "yes": {
+              "value": 0.6,
+              "note": "another person was in view once"
+            },
             "no": {
-              "feature": "talking_seconds", "threshold": 20,
-              "yes": { "value": 0.5, "note": "the mouth moved as if talking for over 20 s" },
+              "feature": "talking_seconds",
+              "threshold": 20,
+              "yes": {
+                "value": 0.5,
+                "note": "the mouth moved as if talking for over 20 s"
+              },
               "no": {
-                "feature": "no_face_seconds", "threshold": 60,
-                "yes": { "value": 0.45, "note": "out of the camera's view for over a minute" },
-                "no": { "value": 0.03, "note": "nobody and nothing else in view" }
+                "feature": "no_face_seconds",
+                "threshold": 60,
+                "yes": {
+                  "value": 0.45,
+                  "note": "out of the camera's view for over a minute"
+                },
+                "no": {
+                  "feature": "poor_light_seconds",
+                  "threshold": 120,
+                  "yes": {
+                    "value": 0.4,
+                    "note": "the light was too poor to check for over 2 minutes (dark, or a window behind)"
+                  },
+                  "no": {
+                    "value": 0.03,
+                    "note": "nobody and nothing else in view"
+                  }
+                }
               }
             }
           }
@@ -44,28 +86,59 @@
       }
     },
     "gaze": {
-      "feature": "glance_bursts", "threshold": 2,
+      "feature": "glance_bursts",
+      "threshold": 2,
       "yes": {
-        "feature": "look_down_per_30m", "threshold": 6,
-        "yes": { "value": 0.9, "note": "bursts of glances down in 2 or more minutes, and long looks down" },
-        "no": { "value": 0.8, "note": "bursts of glances down in 2 or more minutes" }
+        "feature": "look_down_per_30m",
+        "threshold": 6,
+        "yes": {
+          "value": 0.9,
+          "note": "bursts of glances down in 2 or more minutes, and long looks down"
+        },
+        "no": {
+          "value": 0.8,
+          "note": "bursts of glances down in 2 or more minutes"
+        }
       },
       "no": {
-        "feature": "look_down_per_30m", "threshold": 6,
-        "yes": { "value": 0.7, "note": "looked down often (6 or more times per 30 minutes)" },
+        "feature": "look_down_per_30m",
+        "threshold": 6,
+        "yes": {
+          "value": 0.7,
+          "note": "looked down often (6 or more times per 30 minutes)"
+        },
         "no": {
-          "feature": "glance_bursts", "threshold": 1,
-          "yes": { "value": 0.55, "note": "one minute with a burst of glances down" },
+          "feature": "glance_bursts",
+          "threshold": 1,
+          "yes": {
+            "value": 0.55,
+            "note": "one minute with a burst of glances down"
+          },
           "no": {
-            "feature": "look_down_per_30m", "threshold": 3,
-            "yes": { "value": 0.45, "note": "looked down several times" },
+            "feature": "look_down_per_30m",
+            "threshold": 3,
+            "yes": {
+              "value": 0.45,
+              "note": "looked down several times"
+            },
             "no": {
-              "feature": "look_away_per_30m", "threshold": 8,
-              "yes": { "value": 0.4, "note": "turned away from the screen often" },
+              "feature": "look_away_per_30m",
+              "threshold": 8,
+              "yes": {
+                "value": 0.4,
+                "note": "turned away from the screen often"
+              },
               "no": {
-                "feature": "no_face_seconds", "threshold": 20,
-                "yes": { "value": 0.3, "note": "out of the camera's view for over 20 s" },
-                "no": { "value": 0.03, "note": "eyes stayed on the screen (looking up to think is fine)" }
+                "feature": "no_face_seconds",
+                "threshold": 20,
+                "yes": {
+                  "value": 0.3,
+                  "note": "out of the camera's view for over 20 s"
+                },
+                "no": {
+                  "value": 0.03,
+                  "note": "eyes stayed on the screen (looking up to think is fine)"
+                }
               }
             }
           }
@@ -73,49 +146,99 @@
       }
     },
     "leaving": {
-      "feature": "away_count", "threshold": 4,
+      "feature": "away_count",
+      "threshold": 4,
       "yes": {
-        "feature": "longest_away_s", "threshold": 30,
-        "yes": { "value": 0.9, "note": "left the quiz 4 or more times, once for over 30 s" },
-        "no": { "value": 0.75, "note": "left the quiz 4 or more times" }
+        "feature": "longest_away_s",
+        "threshold": 30,
+        "yes": {
+          "value": 0.9,
+          "note": "left the quiz 4 or more times, once for over 30 s"
+        },
+        "no": {
+          "value": 0.75,
+          "note": "left the quiz 4 or more times"
+        }
       },
       "no": {
-        "feature": "longest_away_s", "threshold": 30,
-        "yes": { "value": 0.7, "note": "left the quiz for over 30 s" },
+        "feature": "longest_away_s",
+        "threshold": 30,
+        "yes": {
+          "value": 0.7,
+          "note": "left the quiz for over 30 s"
+        },
         "no": {
-          "feature": "away_count", "threshold": 2,
-          "yes": { "value": 0.5, "note": "left the quiz 2 or 3 times" },
+          "feature": "away_count",
+          "threshold": 2,
+          "yes": {
+            "value": 0.5,
+            "note": "left the quiz 2 or 3 times"
+          },
           "no": {
-            "feature": "away_seconds_total", "threshold": 10,
-            "yes": { "value": 0.35, "note": "left the quiz once, for over 10 s" },
+            "feature": "away_seconds_total",
+            "threshold": 10,
+            "yes": {
+              "value": 0.35,
+              "note": "left the quiz once, for over 10 s"
+            },
             "no": {
-              "feature": "offline_seconds", "threshold": 120,
-              "yes": { "value": 0.25, "note": "offline for over 2 minutes (may be a network problem)" },
-              "no": { "value": 0.03, "note": "stayed on the quiz" }
+              "feature": "offline_seconds",
+              "threshold": 120,
+              "yes": {
+                "value": 0.25,
+                "note": "offline for over 2 minutes (may be a network problem)"
+              },
+              "no": {
+                "value": 0.03,
+                "note": "stayed on the quiz"
+              }
             }
           }
         }
       }
     },
     "answers": {
-      "feature": "slow_correct_hard", "threshold": 3,
+      "feature": "slow_correct_hard",
+      "threshold": 3,
       "yes": {
-        "feature": "glance_bursts", "threshold": 1,
-        "yes": { "value": 0.85, "note": "long pauses before correct hard answers, with bursts of glances down" },
+        "feature": "glance_bursts",
+        "threshold": 1,
+        "yes": {
+          "value": 0.85,
+          "note": "long pauses before correct hard answers, with bursts of glances down"
+        },
         "no": {
-          "feature": "look_down_per_30m", "threshold": 3,
-          "yes": { "value": 0.75, "note": "long pauses before correct hard answers, while looking down" },
-          "no": { "value": 0.55, "note": "long pauses before 3 or more correct hard answers" }
+          "feature": "look_down_per_30m",
+          "threshold": 3,
+          "yes": {
+            "value": 0.75,
+            "note": "long pauses before correct hard answers, while looking down"
+          },
+          "no": {
+            "value": 0.55,
+            "note": "long pauses before 3 or more correct hard answers"
+          }
         }
       },
       "no": {
-        "feature": "slow_correct_hard", "threshold": 1,
+        "feature": "slow_correct_hard",
+        "threshold": 1,
         "yes": {
-          "feature": "glance_bursts", "threshold": 1,
-          "yes": { "value": 0.5, "note": "a long pause before a correct hard answer, with glances down" },
-          "no": { "value": 0.3, "note": "a long pause before a correct hard answer" }
+          "feature": "glance_bursts",
+          "threshold": 1,
+          "yes": {
+            "value": 0.5,
+            "note": "a long pause before a correct hard answer, with glances down"
+          },
+          "no": {
+            "value": 0.3,
+            "note": "a long pause before a correct hard answer"
+          }
         },
-        "no": { "value": 0.03, "note": "answer timing looks normal" }
+        "no": {
+          "value": 0.03,
+          "note": "answer timing looks normal"
+        }
       }
     }
   }

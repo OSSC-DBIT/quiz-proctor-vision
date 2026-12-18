@@ -2,6 +2,7 @@
 import { CameraProctor, type FrameInfo, type ProctorStatus } from '../proctor';
 import { cameraFeatures, explain } from '../risk';
 import type { CamEvent, LiveState } from '../signals';
+import { LIGHT_LABEL, ScreenLight, lightTip } from './light';
 import './style.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,6 +16,12 @@ const stopBtn = $<HTMLButtonElement>('stop');
 const recalBtn = $<HTMLButtonElement>('recal');
 const rate = $<HTMLSelectElement>('rate');
 const drawBox = $<HTMLInputElement>('draw');
+const enhanceBox = $<HTMLInputElement>('enhance');
+const modelViewBox = $<HTMLInputElement>('modelview');
+const screenLightBox = $<HTMLInputElement>('screenlight');
+const screenLight = new ScreenLight();
+const FIX: Record<string, string> = { none: 'Nothing needed', gamma: 'Brightened (gamma)', clahe: 'Evened out (CLAHE)', 'gamma+clahe': 'Brightened and evened out' };
+const EXPOSURE: Record<string, string> = { unsupported: 'Not adjustable here', auto: 'Camera automatic', face: 'Metered on your face', raised: 'Raised for your face' };
 
 const ASSETS = `${import.meta.env.BASE_URL}mediapipe`.replace(/\/{2,}/g, '/');
 const LABEL: Record<CamEvent['kind'], string> = {
@@ -25,11 +32,14 @@ const LABEL: Record<CamEvent['kind'], string> = {
   cam_faces: 'Another face in view',
   cam_phone: 'Phone in view',
   cam_talking: 'Mouth moving (talking?)',
+  cam_poor_light: 'Poor lighting',
   cam_off: 'Camera turned off',
 };
 
 let proctor: CameraProctor | null = null;
 let events: CamEvent[] = [];
+/** every frame's signals, when "Record frames for research" is ticked (replayable offline) */
+let frames: Record<string, unknown>[] = [];
 let startedAt = 0;
 
 /* ---------------------------------------------------------------- live readings */
@@ -86,6 +96,7 @@ const STATUS_TEXT: Record<LiveState['status'], string> = {
   looking_down: 'Looking down',
   looking_away: 'Turned away',
   no_face: 'No face in view',
+  poor_light: 'Too dark to see clearly',
   multi_face: 'More than one face',
 };
 
@@ -120,12 +131,13 @@ function draw(info: FrameInfo) {
     });
   }
   if (info.phones) lastPhones = info.phones;
+  const k = w / info.input.width; // phone boxes are in the pixels of the frame the model saw
   for (const d of lastPhones) {
     const b = d.boundingBox;
     if (!b) continue;
     ctx.strokeStyle = '#ffb020';
     ctx.lineWidth = 3;
-    ctx.strokeRect(b.originX, b.originY, b.width, b.height);
+    ctx.strokeRect(b.originX * k, b.originY * k, b.width * k, b.height * k);
   }
 }
 let lastPhones: NonNullable<FrameInfo['phones']> = [];
@@ -196,6 +208,7 @@ function onStatus(s: ProctorStatus, detail?: string) {
 startBtn.addEventListener('click', async () => {
   setButtons(true);
   events = [];
+  frames = [];
   lastPhones = [];
   $('events').replaceChildren();
   $('count').textContent = '';
@@ -203,13 +216,18 @@ startBtn.addEventListener('click', async () => {
   proctor = new CameraProctor({
     assetBase: ASSETS,
     video,
+    enhance: enhanceBox.checked ? 'auto' : 'off',
     faceEveryMs: Number(rate.value),
     phoneEveryMs: 1000,
     onEvent: addEvent,
     onStatus,
     onFrame: (info) => {
+      if ($<HTMLInputElement>('record').checked) {
+        frames.push({ ...info.frame, enhancement: info.light.enhancement, face_luma: Math.round(info.light.stats.face), bg_luma: Math.round(info.light.stats.background), exposure: info.light.exposure });
+      }
       showState(info.state, info.frame.faces);
       if (proctor) showMeters(proctor, info.state);
+      showLight(info);
       draw(info);
     },
   });
@@ -217,11 +235,16 @@ startBtn.addEventListener('click', async () => {
   showRisk();
   const s = await proctor.start();
   if (s !== 'running') setButtons(false);
-  else $('r-model').textContent = proctor.phoneDetector?.replace('efficientdet_', 'EfficientDet-').replace('lite', 'Lite') ?? 'off';
+  else {
+    $('r-model').textContent = proctor.phoneDetector?.replace('efficientdet_', 'EfficientDet-').replace('lite', 'Lite') ?? 'off';
+    showModelView(modelViewBox.checked);
+  }
 });
 
 stopBtn.addEventListener('click', () => {
   proctor?.stop();
+  screenLight.off();
+  showModelView(false);
   video.srcObject = null;
   ctx?.clearRect(0, 0, canvas.width, canvas.height);
   badge.className = 'badge idle';
@@ -230,6 +253,40 @@ stopBtn.addEventListener('click', () => {
 });
 
 recalBtn.addEventListener('click', () => proctor?.tracker.recalibrate());
+
+/* ---------------------------------------------------------------- lighting */
+
+function showLight(info: FrameInfo) {
+  const l = info.light;
+  $('l-state').textContent = LIGHT_LABEL[l.light];
+  $('l-state').className = `small light-${l.light}`;
+  $('l-levels').textContent = `${Math.round(l.stats.face)} / ${Math.round(l.stats.background)}`;
+  $('l-fix').textContent = FIX[l.enhancement];
+  $('l-exposure').textContent = EXPOSURE[l.exposure];
+  screenLight.enabled = screenLightBox.checked;
+  screenLight.update(l.light);
+  const tip = lightTip(l.light);
+  if (tip) message.textContent = tip;
+  else if (message.textContent === shownTip) message.textContent = '';
+  shownTip = tip;
+}
+let shownTip: string | null = null;
+
+function showModelView(on: boolean) {
+  const view = proctor?.modelView;
+  const frameBox = video.parentElement;
+  document.querySelector('.frame canvas.model-view')?.remove();
+  if (on && view && frameBox) {
+    view.classList.add('model-view');
+    view.setAttribute('aria-label', 'The frame the model sees');
+    frameBox.insertBefore(view, canvas);
+  }
+}
+
+modelViewBox.addEventListener('change', () => showModelView(modelViewBox.checked));
+enhanceBox.addEventListener('change', () => {
+  message.textContent = 'Stop and start the camera to apply this change.';
+});
 
 $('download').addEventListener('click', () => {
   const x = features();
@@ -243,6 +300,8 @@ $('download').addEventListener('click', () => {
     features: x,
     explanation: explain(x),
     events: events.map((e) => ({ ...e, at: new Date(e.at).toISOString() })),
+    enhancement: enhanceBox.checked ? 'auto' : 'off',
+    frames,
   };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' }));

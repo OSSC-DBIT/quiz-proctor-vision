@@ -8,7 +8,12 @@
  * Looking DOWN (toward a lap or desk, where a second phone or notes would be) is treated strictly.
  * Looking UP is ignored and looking to the SIDE is lenient: people look away for several seconds
  * while they think, mostly with the eyes and not the head. Sources for every limit: RESEARCH.md.
+ *
+ * Poor light (dark, or backlit by a window) is not the student's fault: no face in poor light is
+ * recorded as poor lighting, not as "no face", and eye direction, which needs visible eyes, is
+ * ignored until the light is good again (head direction still counts).
  */
+import type { Light } from './lighting';
 
 export interface Limits {
   /** head turned left or right, degrees from the calibrated pose */
@@ -47,6 +52,8 @@ export interface Limits {
   talkWindowMs: number;
   /** talking counts from this long */
   talkMs: number;
+  /** poor light counts (as `cam_poor_light`, never as no face) from this long */
+  poorLightMs: number;
   /** calibration lasts this long, with at least `calibrationFrames` frames of one face */
   calibrationMs: number;
   calibrationFrames: number;
@@ -73,11 +80,12 @@ export const DEFAULT_LIMITS: Limits = {
   talkSpread: 0.08,
   talkWindowMs: 5000,
   talkMs: 3000,
+  poorLightMs: 10_000,
   calibrationMs: 3000,
   calibrationFrames: 5,
 };
 
-export type CamKind = 'cam_look_down' | 'cam_glances' | 'cam_look_away' | 'cam_no_face' | 'cam_faces' | 'cam_phone' | 'cam_talking' | 'cam_off';
+export type CamKind = 'cam_look_down' | 'cam_glances' | 'cam_look_away' | 'cam_no_face' | 'cam_faces' | 'cam_phone' | 'cam_talking' | 'cam_poor_light' | 'cam_off';
 
 export interface CamEvent {
   kind: CamKind;
@@ -103,9 +111,11 @@ export interface Frame {
   jaw?: number;
   /** best phone score when the detector ran on this frame; undefined when it did not */
   phone?: number;
+  /** the frame's lighting (see lighting.ts); undefined is treated as good */
+  light?: Light;
 }
 
-export type Status = 'calibrating' | 'ok' | 'looking_down' | 'looking_away' | 'no_face' | 'multi_face';
+export type Status = 'calibrating' | 'ok' | 'looking_down' | 'looking_away' | 'no_face' | 'poor_light' | 'multi_face';
 
 export interface LiveState {
   status: Status;
@@ -121,6 +131,8 @@ export interface LiveState {
   mouth: number;
   /** glances down in the last `glanceWindowMs` */
   glances: number;
+  /** the light is too poor to trust the eyes (or to blame a missing face) */
+  poorLight: boolean;
   /** how long the current look down, look away or missing face has lasted, ms */
   episodeMs: number;
 }
@@ -182,13 +194,14 @@ export class SignalTracker {
   private noFaceStart: number | null = null;
   private multiStart: number | null = null;
   private talkStart: number | null = null;
+  private poorStart: number | null = null;
   private glanceTimes: number[] = [];
   private lastFacesEvent = -Infinity;
   private lastPhoneEvent = -Infinity;
   private lastGlanceEvent = -Infinity;
   private phoneChecks: number[] = [];
   private jaw: { t: number; v: number }[] = [];
-  private live: LiveState = { status: 'calibrating', calibration: 0, offsets: null, phone: false, talking: false, mouth: 0, glances: 0, episodeMs: 0 };
+  private live: LiveState = { status: 'calibrating', calibration: 0, offsets: null, phone: false, talking: false, mouth: 0, glances: 0, poorLight: false, episodeMs: 0 };
 
   constructor(limits: Partial<Limits> = {}) {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
@@ -214,11 +227,17 @@ export class SignalTracker {
     const L = this.limits;
     const out: CamEvent[] = [];
     let offsets: Offsets | null = null;
+    const poor = f.light === 'dark' || f.light === 'backlit';
 
-    // no face in view
+    // poor light: recorded on its own, so it is never mistaken for the student leaving
+    if (poor) this.poorStart ??= f.t;
+    else this.endPoorLight(f.t, out);
+
+    // no face in view (in poor light the camera may simply not see it: not counted as no face)
     if (f.faces === 0) {
       this.endLooks(f.t, out);
-      this.noFaceStart ??= f.t;
+      if (poor) this.noFaceStart = null;
+      else this.noFaceStart ??= f.t;
     } else {
       this.endNoFace(f.t, out);
     }
@@ -251,12 +270,13 @@ export class SignalTracker {
         }
       } else {
         offsets = { yaw: pose.yaw - this.base.yaw, pitch: pose.pitch - this.base.pitch, nose: pose.nose - this.base.nose, down: pose.down - this.base.down, side: f.side ?? 0 };
-        if (this.isDown(offsets)) {
+        const eyes = !poor; // eye blendshapes need visible eyes
+        if (this.isDown(offsets, eyes)) {
           this.downStart ??= f.t;
           this.endAway(f.t, out);
         } else {
           this.endDown(f.t, out);
-          if (this.isAway(offsets)) this.awayStart ??= f.t;
+          if (this.isAway(offsets, eyes)) this.awayStart ??= f.t;
           else this.endAway(f.t, out);
         }
       }
@@ -279,7 +299,7 @@ export class SignalTracker {
     }
 
     this.glanceTimes = this.glanceTimes.filter((t) => f.t - t <= L.glanceWindowMs);
-    this.live = this.describe(f, offsets, phoneNow);
+    this.live = this.describe(f, offsets, phoneNow, poor);
     return out;
   }
 
@@ -289,17 +309,21 @@ export class SignalTracker {
     this.endLooks(t, out);
     this.endNoFace(t, out);
     this.endTalk(t, out);
+    this.endPoorLight(t, out);
     this.multiStart = null;
     this.jaw = [];
     return out;
   }
 
-  private describe(f: Frame, offsets: Offsets | null, phone: boolean): LiveState {
+  private describe(f: Frame, offsets: Offsets | null, phone: boolean, poor: boolean): LiveState {
     const L = this.limits;
     const calibration = this.base ? 1 : this.calibStart === null ? 0 : Math.min(0.99, (f.t - this.calibStart) / L.calibrationMs);
     let status: Status = this.base ? 'ok' : 'calibrating';
     let episodeMs = 0;
-    if (f.faces === 0 && this.noFaceStart !== null) {
+    if (f.faces === 0 && poor) {
+      status = 'poor_light';
+      episodeMs = f.t - (this.poorStart ?? f.t);
+    } else if (f.faces === 0 && this.noFaceStart !== null) {
       status = 'no_face';
       episodeMs = f.t - this.noFaceStart;
     } else if (f.faces >= 2) {
@@ -311,19 +335,26 @@ export class SignalTracker {
       status = 'looking_away';
       episodeMs = f.t - this.awayStart;
     }
-    return { status, calibration, offsets, phone, talking: this.talkStart !== null, mouth: this.mouthSpread(), glances: this.glanceTimes.length, episodeMs };
+    return { status, calibration, offsets, phone, talking: this.talkStart !== null, mouth: this.mouthSpread(), glances: this.glanceTimes.length, poorLight: poor, episodeMs };
   }
 
   /** Down: the eyes drop below their calibrated level, or the head tilts down. */
-  private isDown(o: Offsets): boolean {
+  private isDown(o: Offsets, eyes: boolean): boolean {
     const L = this.limits;
-    return o.down > L.gazeDown || (Math.abs(o.pitch) > L.pitchDownDeg && o.nose > 0);
+    return (eyes && o.down > L.gazeDown) || (Math.abs(o.pitch) > L.pitchDownDeg && o.nose > 0);
   }
 
   /** Away: the head turns to the side, the eyes look to one side, or the head tips far up. */
-  private isAway(o: Offsets): boolean {
+  private isAway(o: Offsets, eyes: boolean): boolean {
     const L = this.limits;
-    return Math.abs(o.yaw) > L.yawDeg || o.side > L.gazeSide || (Math.abs(o.pitch) > L.pitchUpDeg && o.nose < 0);
+    return Math.abs(o.yaw) > L.yawDeg || (eyes && o.side > L.gazeSide) || (Math.abs(o.pitch) > L.pitchUpDeg && o.nose < 0);
+  }
+
+  private endPoorLight(t: number, out: CamEvent[]) {
+    if (this.poorStart !== null && t - this.poorStart >= this.limits.poorLightMs) {
+      out.push({ kind: 'cam_poor_light', at: this.poorStart, meta: { ms: t - this.poorStart } });
+    }
+    this.poorStart = null;
   }
 
   private trackMouth(f: Frame, out: CamEvent[]) {

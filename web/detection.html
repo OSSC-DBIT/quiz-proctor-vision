@@ -26,6 +26,9 @@
           </select>
         </label>
         <label class="check"><input id="draw" type="checkbox" checked /> Draw face points</label>
+        <label class="check"><input id="enhance" type="checkbox" checked /> Fix dark and backlit frames</label>
+        <label class="check"><input id="modelview" type="checkbox" /> Show what the model sees</label>
+        <label class="check"><input id="screenlight" type="checkbox" checked /> Use the screen as a light</label>
       </div>
     </header>
 
@@ -49,6 +52,13 @@
           <div><dt>Faces in view</dt><dd id="r-faces">-</dd></div>
           <div><dt>Phone in view</dt><dd id="r-phone">-</dd></div>
           <div><dt>Phone detector</dt><dd id="r-model" class="small">-</dd></div>
+        </dl>
+        <h2>Lighting</h2>
+        <dl class="readings">
+          <div><dt>Lighting</dt><dd id="l-state" class="small">-</dd></div>
+          <div><dt>Face / background</dt><dd id="l-levels" class="small">-</dd></div>
+          <div><dt>Frame fixed with</dt><dd id="l-fix" class="small">-</dd></div>
+          <div><dt>Camera exposure</dt><dd id="l-exposure" class="small">-</dd></div>
         </dl>
         <div id="meters" class="meters"></div>
       </section>
@@ -75,6 +85,7 @@
               <option value="cheating">cheating (acted)</option>
             </select>
           </label>
+          <label class="check"><input id="record" type="checkbox" /> Record frames for research</label>
           <button id="download" type="button">Download session (JSON)</button>
         </div>
         <p class="hint">Label sessions from a mock quiz to tune the thresholds or train a model later.</p>

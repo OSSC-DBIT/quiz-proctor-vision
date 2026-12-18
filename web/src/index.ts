@@ -1,4 +1,22 @@
-export { CameraProctor, isAppleTouch, type FrameInfo, type ProctorOptions, type ProctorStatus } from './proctor';
+export { CameraProctor, isAppleTouch, type ExposureControl, type FrameInfo, type LightInfo, type ProctorOptions, type ProctorStatus } from './proctor';
+export {
+  DEFAULT_LIGHT,
+  applyLut,
+  boxFromPoints,
+  centreBox,
+  clahe,
+  classify,
+  enhance,
+  enhancementFor,
+  gammaFor,
+  gammaLut,
+  measure,
+  type Box,
+  type Enhancement,
+  type Light,
+  type LightLimits,
+  type LightStats,
+} from './lighting';
 export {
   absences,
   band,
@@ -19,6 +37,7 @@ export {
   DEFAULT_LIMITS,
   SignalTracker,
   gazeFromBlendshapes,
+  noseFromLandmarks,
   poseFromMatrix,
   type CamEvent,
   type CamKind,

@@ -17,7 +17,19 @@ Built by OSSC, Don Bosco Institute of Technology, for [OpenQZ](https://github.co
 | `cam_faces` | another face in view for 1 s |
 | `cam_phone` | a phone seen once with high confidence, or in 2 of the last 3 checks (EfficientDet-Lite2, one check a second) |
 | `cam_talking` | the mouth moving as if talking for 3 s or more |
+| `cam_poor_light` | the light was too poor to check for 10 s or more (dark, or a window behind): recorded instead of "no face", so bad lighting is never blamed on the student |
 | `cam_off` | the camera stopped during the quiz |
+
+## Lighting
+
+Every check measures the face's brightness against the background and handles bad light in four ways:
+
+1. **Fix the frame:** a dark frame is brightened (gamma), a backlit one evened out (CLAHE), before MediaPipe sees it.
+2. **Fix the camera:** where the browser allows it (mostly Chrome on Android), exposure is metered on the face and raised in poor light.
+3. **Light the face:** the examples turn the screen white, like a selfie flash, after 2 s of poor light.
+4. **Be fair:** a face lost in poor light is recorded as poor lighting, not as the student leaving, and eye direction is ignored until the light is good (head direction still counts). The student is told what to change ("There is bright light behind you...").
+
+The detection screen shows the lighting, what was done to the frame and the camera exposure, and can switch the fix off or **show what the model sees**, to compare.
 
 The first seconds are a **calibration**: the student looks at the screen and that pose becomes "normal". Every limit is in `web/src/signals.ts` (`DEFAULT_LIMITS`), can be changed per quiz, and is explained with its sources in [RESEARCH.md](RESEARCH.md): why looking down is strict and looking up is not, where the 2-second and one-minute windows come from, and why Lite2.
 
@@ -87,11 +99,16 @@ Push your own page events into the same list (`visibility_hidden`, `focus_lost`,
 
 The runtime and models are loaded from your own origin. With a strict Content Security Policy, add `'wasm-unsafe-eval'` to `script-src`, and allow the camera with `Permissions-Policy: camera=(self)`.
 
+## Research
+
+We plan to publish this as a research paper: see [docs/paper-plan.md](docs/paper-plan.md) for the research questions, the data collection protocol (lighting, devices, Monk skin tone scale), measures and comparisons. On the detection screen, tick **Record frames for research** to save every frame's signals with the download, so thresholds can be replayed offline.
+
 ## Repository
 
 ```
 web/
-  src/signals.ts     pure logic: calibration, look-aways, no face, second face, phone (unit-tested)
+  src/signals.ts     pure logic: calibration, looks down and away, glances, no face, second face, phone, talking, poor light (unit-tested)
+  src/lighting.ts    pure lighting: face against background, gamma, CLAHE (unit-tested)
   src/proctor.ts     CameraProctor: opens the camera, runs MediaPipe, reports events
   src/risk.ts        risk score from src/trees.json (hand-written trees, explainable)
   src/demo/          the examples: quiz.ts (example quiz), detection.ts (detection screen)

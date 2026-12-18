@@ -4,6 +4,7 @@
 import { CameraProctor } from '../proctor';
 import { explain, features, type QuizEvent } from '../risk';
 import type { Status } from '../signals';
+import { ScreenLight, lightTip } from './light';
 import './style.css';
 
 const QUESTIONS = [
@@ -19,6 +20,7 @@ const LABEL: Record<string, string> = {
   cam_look_down: 'Looked down',
   cam_glances: 'Burst of glances down in one minute',
   cam_talking: 'Mouth moving as if talking',
+  cam_poor_light: 'Lighting too poor to check',
   cam_look_away: 'Turned away from the screen',
   cam_no_face: 'No face in view',
   cam_faces: 'Another face in view',
@@ -35,6 +37,7 @@ const STATUS_TEXT: Record<Status, string> = {
   looking_down: 'Looking down',
   looking_away: 'Turned away',
   no_face: 'No face in view',
+  poor_light: 'Too dark to see you',
   multi_face: 'More than one face',
 };
 
@@ -43,6 +46,7 @@ const ASSETS = `${import.meta.env.BASE_URL}mediapipe`.replace(/\/{2,}/g, '/');
 
 type Phase = 'intro' | 'calibrate' | 'quiz' | 'results';
 let phase: Phase = 'intro';
+const screenLight = new ScreenLight();
 let proctor: CameraProctor | null = null;
 let events: QuizEvent[] = [];
 let startedAt = 0;
@@ -159,10 +163,12 @@ $('begin').addEventListener('click', () => {
         }
       }
     },
-    onFrame: ({ state }) => {
+    onFrame: ({ state, light }) => {
+      screenLight.update(light.light);
       if (phase === 'calibrate') {
         $('cal-bar').style.width = `${state.calibration * 100}%`;
-        $('cal-msg').textContent = state.status === 'calibrating' && state.calibration === 0 ? 'Looking for your face...' : 'Keep looking at the screen...';
+        const tip = lightTip(light.light);
+        $('cal-msg').textContent = tip ?? (state.status === 'calibrating' && state.calibration === 0 ? 'Looking for your face...' : 'Keep looking at the screen...');
         if (proctor?.tracker.calibrated) startQuiz();
       } else if (phase === 'quiz') {
         const dot = $('q-status');
@@ -230,6 +236,7 @@ setInterval(() => {
 
 function finish() {
   proctor?.stop(); // reports any look-away or missing face still open
+  screenLight.off();
   watchPage(false);
   phase = 'results';
   leavingFullscreen = true;

@@ -8,6 +8,7 @@ const TOPS: Record<string, number> = {
   multi_face_events: 4,
   talking_seconds: 60,
   no_face_seconds: 300,
+  poor_light_seconds: 900,
   look_down_per_30m: 20,
   glance_bursts: 5,
   look_away_per_30m: 20,

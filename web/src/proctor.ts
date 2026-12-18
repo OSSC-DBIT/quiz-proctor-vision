@@ -10,19 +10,39 @@
  * The WASM runtime and models are loaded from `assetBase` (default `/mediapipe`), filled by
  * `pnpm models`. Serving them from your own origin keeps a strict CSP working; WebAssembly
  * still needs `'wasm-unsafe-eval'` in `script-src`.
+ *
+ * Lighting, every check: the frame is drawn to a small canvas, the face's brightness is compared
+ * with the background's, and a dark or backlit frame is enhanced (gamma, CLAHE) before MediaPipe
+ * sees it. Where the browser allows it (mostly Chrome on Android), the camera's exposure is also
+ * steered toward the face. See lighting.ts and RESEARCH.md.
  */
 import type { Detection, FaceLandmarker, FaceLandmarkerResult, NormalizedLandmark, ObjectDetector } from '@mediapipe/tasks-vision';
+import { type Box, type Enhancement, type Light, type LightStats, boxFromPoints, centreBox, classify, enhance, enhancementFor, measure } from './lighting';
 import { type CamEvent, type Frame, type Limits, type LiveState, SignalTracker, gazeFromBlendshapes, noseFromLandmarks, poseFromMatrix } from './signals';
 
 export type ProctorStatus = 'idle' | 'starting' | 'running' | 'denied' | 'unsupported' | 'error' | 'stopped';
 
+/** How the camera's exposure is being handled: by the browser alone, metered on the face, or raised. */
+export type ExposureControl = 'unsupported' | 'auto' | 'face' | 'raised';
+
+export interface LightInfo {
+  light: Light;
+  stats: LightStats;
+  /** what was done to the frame before detection */
+  enhancement: Enhancement;
+  exposure: ExposureControl;
+}
+
 export interface FrameInfo {
   frame: Frame;
   state: LiveState;
-  /** face points of every face, for drawing (0..1 of the video size) */
+  /** face points of every face, for drawing (0..1 of the frame) */
   faces: NormalizedLandmark[][];
-  /** phones found on this frame, when the detector ran */
+  /** phones found on this frame, when the detector ran (pixels of `input`) */
   phones: Detection[] | null;
+  /** the size of the frame the models saw */
+  input: { width: number; height: number };
+  light: LightInfo;
 }
 
 export interface ProctorOptions {
@@ -40,6 +60,10 @@ export interface ProctorOptions {
    * falls back to lite0.
    */
   phoneModel?: 'lite2' | 'lite0';
+  /** 'auto' (default) brightens dark frames and evens out backlit ones before detection */
+  enhance?: 'auto' | 'off';
+  /** steer the camera's exposure toward the face where the browser allows it (default true) */
+  faceExposure?: boolean;
   /** 'auto' uses the CPU on iPhone and iPad (Safari's GPU path has had bugs), else the GPU */
   delegate?: 'auto' | 'GPU' | 'CPU';
   limits?: Partial<Limits>;
@@ -57,7 +81,7 @@ export const isAppleTouch = (): boolean =>
 
 export class CameraProctor {
   readonly tracker: SignalTracker;
-  private opts: Required<Pick<ProctorOptions, 'assetBase' | 'faceEveryMs' | 'phoneEveryMs' | 'detectPhones' | 'delegate' | 'phoneModel'>> & ProctorOptions;
+  private opts: Required<Pick<ProctorOptions, 'assetBase' | 'faceEveryMs' | 'phoneEveryMs' | 'detectPhones' | 'delegate' | 'phoneModel' | 'enhance' | 'faceExposure'>> & ProctorOptions;
   private status: ProctorStatus = 'idle';
   private stream: MediaStream | null = null;
   private ownStream = false;
@@ -70,10 +94,16 @@ export class CameraProctor {
   private phoneModelUsed: string | null = null;
   private lastTs = 0;
   private hidden = false;
+  private work: HTMLCanvasElement | null = null;
+  private lastBox: Box | null = null;
+  private exposure: ExposureControl = 'unsupported';
+  private exposureCaps: Record<string, unknown> = {};
+  private compensation = 0;
+  private lastExposureAt = 0;
   private readonly onVisibility = () => this.visibilityChanged();
 
   constructor(opts: ProctorOptions = {}) {
-    this.opts = { assetBase: '/mediapipe', faceEveryMs: 500, phoneEveryMs: 1000, detectPhones: true, delegate: 'auto', phoneModel: 'lite2', ...opts };
+    this.opts = { assetBase: '/mediapipe', faceEveryMs: 500, phoneEveryMs: 1000, detectPhones: true, delegate: 'auto', phoneModel: 'lite2', enhance: 'auto', faceExposure: true, ...opts };
     this.tracker = new SignalTracker(opts.limits);
   }
 
@@ -83,6 +113,11 @@ export class CameraProctor {
 
   get videoElement(): HTMLVideoElement | null {
     return this.video;
+  }
+
+  /** The canvas the models see (after any enhancement): useful to show "what the model sees". */
+  get modelView(): HTMLCanvasElement | null {
+    return this.work;
   }
 
   /** Which phone detector loaded ('efficientdet_lite2', 'efficientdet_lite0'), or null. */
@@ -115,6 +150,7 @@ export class CameraProctor {
       this.emit([{ kind: 'cam_off', at: Date.now() }]);
       this.stop('error');
     });
+    this.setupExposure();
 
     this.video = this.opts.video ?? null;
     if (!this.video) {
@@ -162,6 +198,9 @@ export class CameraProctor {
     if (this.ownVideo) this.video?.remove();
     this.stream = null;
     this.video = null;
+    this.lastBox = null;
+    this.compensation = 0;
+    this.exposure = 'unsupported';
     this.setStatus(final);
   }
 
@@ -225,27 +264,109 @@ export class CameraProctor {
 
   private check() {
     const video = this.video;
-    if (!video || !this.face || this.hidden || video.readyState < 2) return;
+    if (!video || !this.face || this.hidden || video.readyState < 2 || !video.videoWidth) return;
+
+    // the frame, small: measure its light, and enhance it when it is dark or backlit
+    const W = Math.min(480, video.videoWidth);
+    const H = Math.round((video.videoHeight * W) / video.videoWidth);
+    this.work ??= document.createElement('canvas');
+    if (this.work.width !== W || this.work.height !== H) {
+      this.work.width = W;
+      this.work.height = H;
+    }
+    const ctx = this.work.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, W, H);
+    const img = ctx.getImageData(0, 0, W, H);
+    const stats = measure(img.data, W, H, this.lastBox ?? centreBox(W, H));
+    const light = classify(stats);
+    let kind: Enhancement = this.opts.enhance === 'off' ? 'none' : enhancementFor(light, stats);
+    if (kind !== 'none') {
+      enhance(img.data, W, H, kind, stats);
+      ctx.putImageData(img, 0, 0);
+    }
+
     // MediaPipe needs strictly increasing timestamps
-    const ts = Math.max(performance.now(), this.lastTs + 1);
-    this.lastTs = ts;
-    const r: FaceLandmarkerResult = this.face.detectForVideo(video, ts);
-    const frame: Frame = { t: Date.now(), faces: r.faceLandmarks.length };
+    const next = () => (this.lastTs = Math.max(performance.now(), this.lastTs + 1));
+    let r: FaceLandmarkerResult = this.face.detectForVideo(this.work, next());
+    if (!r.faceLandmarks.length && kind === 'none' && this.opts.enhance !== 'off' && stats.face < 110) {
+      // a second chance for a dim face the classifier let through
+      const again = ctx.getImageData(0, 0, W, H);
+      kind = 'gamma+clahe';
+      enhance(again.data, W, H, kind, stats);
+      ctx.putImageData(again, 0, 0);
+      r = this.face.detectForVideo(this.work, next());
+    }
+
+    const frame: Frame = { t: Date.now(), faces: r.faceLandmarks.length, light };
     const m = r.facialTransformationMatrixes?.[0]?.data;
     if (m) Object.assign(frame, poseFromMatrix(m));
     const cats = r.faceBlendshapes?.[0]?.categories;
     if (cats) Object.assign(frame, gazeFromBlendshapes(cats));
     const points = r.faceLandmarks[0];
     if (points) frame.nose = noseFromLandmarks(points);
+    this.lastBox = points ? boxFromPoints(points, W, H) : null;
 
     let phones: Detection[] | null = null;
     if (this.phone && frame.t - this.lastPhoneAt >= this.opts.phoneEveryMs) {
       this.lastPhoneAt = frame.t;
-      phones = this.phone.detectForVideo(video, ts).detections;
+      phones = this.phone.detectForVideo(this.work, next()).detections;
       frame.phone = Math.max(0, ...phones.map((d) => d.categories[0]?.score ?? 0));
     }
+    this.steerExposure(light, W, H);
     this.emit(this.tracker.push(frame));
-    this.opts.onFrame?.({ frame, state: this.tracker.state, faces: r.faceLandmarks, phones });
+    this.opts.onFrame?.({
+      frame,
+      state: this.tracker.state,
+      faces: r.faceLandmarks,
+      phones,
+      input: { width: W, height: H },
+      light: { light, stats, enhancement: kind, exposure: this.exposure },
+    });
+  }
+
+  /** Reads what the camera lets a page control (Image Capture constraints; mostly Chrome on Android). */
+  private setupExposure() {
+    if (!this.opts.faceExposure) return;
+    const track = this.stream?.getVideoTracks()[0];
+    const caps = (track?.getCapabilities?.() ?? {}) as Record<string, unknown>;
+    this.exposureCaps = caps;
+    const modes = caps.exposureMode as string[] | undefined;
+    if (modes?.includes('continuous') || 'pointsOfInterest' in caps || 'exposureCompensation' in caps) this.exposure = 'auto';
+  }
+
+  /**
+   * Meters the exposure on the face (pointsOfInterest) and, in poor light, raises exposure
+   * compensation step by step; lowers it again once the light is good. At most every 2 s.
+   */
+  private steerExposure(light: Light, W: number, H: number) {
+    if (this.exposure === 'unsupported' || Date.now() - this.lastExposureAt < 2000) return;
+    const track = this.stream?.getVideoTracks()[0];
+    if (!track) return;
+    this.lastExposureAt = Date.now();
+    const caps = this.exposureCaps;
+    const adv: Record<string, unknown> = {};
+    if ((caps.exposureMode as string[] | undefined)?.includes('continuous')) adv.exposureMode = 'continuous';
+    const box = this.lastBox;
+    if ('pointsOfInterest' in caps && box) adv.pointsOfInterest = [{ x: (box.x0 + box.x1) / 2 / W, y: (box.y0 + box.y1) / 2 / H }];
+    const comp = caps.exposureCompensation as { min: number; max: number; step: number } | undefined;
+    const poor = light === 'dark' || light === 'backlit';
+    if (comp && comp.max > 0) {
+      const step = comp.step || comp.max / 6;
+      const target = poor ? Math.min(comp.max, comp.max * 0.7) : 0;
+      if (this.compensation < target) this.compensation = Math.min(target, this.compensation + step);
+      else if (this.compensation > target) this.compensation = Math.max(target, this.compensation - step);
+      adv.exposureCompensation = this.compensation;
+    }
+    if (!Object.keys(adv).length) return;
+    track
+      .applyConstraints({ advanced: [adv as MediaTrackConstraintSet] })
+      .then(() => {
+        this.exposure = this.compensation > 0 ? 'raised' : adv.pointsOfInterest ? 'face' : 'auto';
+      })
+      .catch(() => {
+        this.exposure = 'unsupported'; // the camera refused: leave exposure to the browser
+      });
   }
 
   private visibilityChanged() {

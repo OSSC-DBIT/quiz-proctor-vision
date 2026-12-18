@@ -1,16 +1,119 @@
 [
-  { "name": "honest student", "x": {}, "band": "ok" },
-  { "name": "thinking: turned away now and then", "x": { "look_away_per_30m": 5 }, "band": "ok" },
-  { "name": "flaky Wi-Fi", "x": { "offline_seconds": 180 }, "band": "ok" },
-  { "name": "one slow correct hard answer (thinking)", "x": { "slow_correct_hard": 1 }, "band": "ok" },
-  { "name": "phone call, came back", "x": { "away_count": 1, "away_seconds_total": 75, "longest_away_s": 75 }, "band": "worth_a_look" },
-  { "name": "looked down a few times", "x": { "look_down_per_30m": 4 }, "band": "worth_a_look" },
-  { "name": "one burst of glances down", "x": { "glance_bursts": 1 }, "band": "worth_a_look" },
-  { "name": "helper in view once", "x": { "multi_face_events": 1 }, "band": "worth_a_look" },
-  { "name": "phone seen once", "x": { "phone_seen": 1 }, "band": "review_first" },
-  { "name": "phone seen twice", "x": { "phone_seen": 2 }, "band": "review_first" },
-  { "name": "second phone below the desk", "x": { "glance_bursts": 3, "look_down_per_30m": 8 }, "band": "review_first" },
-  { "name": "friend helping", "x": { "multi_face_events": 3, "no_face_seconds": 40 }, "band": "review_first" },
-  { "name": "left the quiz 4 times", "x": { "away_count": 4, "away_seconds_total": 40, "longest_away_s": 10 }, "band": "review_first" },
-  { "name": "slow correct answers with glances down", "x": { "slow_correct_hard": 3, "glance_bursts": 1 }, "band": "review_first" }
+  {
+    "name": "honest student",
+    "x": {},
+    "band": "ok"
+  },
+  {
+    "name": "thinking: turned away now and then",
+    "x": {
+      "look_away_per_30m": 5
+    },
+    "band": "ok"
+  },
+  {
+    "name": "flaky Wi-Fi",
+    "x": {
+      "offline_seconds": 180
+    },
+    "band": "ok"
+  },
+  {
+    "name": "a little dim light",
+    "x": {
+      "poor_light_seconds": 60
+    },
+    "band": "ok"
+  },
+  {
+    "name": "sat in the dark for 5 minutes",
+    "x": {
+      "poor_light_seconds": 300
+    },
+    "band": "worth_a_look"
+  },
+  {
+    "name": "one slow correct hard answer (thinking)",
+    "x": {
+      "slow_correct_hard": 1
+    },
+    "band": "ok"
+  },
+  {
+    "name": "phone call, came back",
+    "x": {
+      "away_count": 1,
+      "away_seconds_total": 75,
+      "longest_away_s": 75
+    },
+    "band": "worth_a_look"
+  },
+  {
+    "name": "looked down a few times",
+    "x": {
+      "look_down_per_30m": 4
+    },
+    "band": "worth_a_look"
+  },
+  {
+    "name": "one burst of glances down",
+    "x": {
+      "glance_bursts": 1
+    },
+    "band": "worth_a_look"
+  },
+  {
+    "name": "helper in view once",
+    "x": {
+      "multi_face_events": 1
+    },
+    "band": "worth_a_look"
+  },
+  {
+    "name": "phone seen once",
+    "x": {
+      "phone_seen": 1
+    },
+    "band": "review_first"
+  },
+  {
+    "name": "phone seen twice",
+    "x": {
+      "phone_seen": 2
+    },
+    "band": "review_first"
+  },
+  {
+    "name": "second phone below the desk",
+    "x": {
+      "glance_bursts": 3,
+      "look_down_per_30m": 8
+    },
+    "band": "review_first"
+  },
+  {
+    "name": "friend helping",
+    "x": {
+      "multi_face_events": 3,
+      "no_face_seconds": 40
+    },
+    "band": "review_first"
+  },
+  {
+    "name": "left the quiz 4 times",
+    "x": {
+      "away_count": 4,
+      "away_seconds_total": 40,
+      "longest_away_s": 10
+    },
+    "band": "review_first"
+  },
+  {
+    "name": "slow correct answers with glances down",
+    "x": {
+      "slow_correct_hard": 3,
+      "glance_bursts": 1
+    },
+    "band": "review_first"
+  }
 ]
