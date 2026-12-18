@@ -33,6 +33,7 @@ const LABEL: Record<CamEvent['kind'], string> = {
   cam_phone: 'Phone in view',
   cam_talking: 'Mouth moving (talking?)',
   cam_poor_light: 'Poor lighting',
+  cam_hand: 'Hand held up in view',
   cam_off: 'Camera turned off',
 };
 
@@ -45,7 +46,7 @@ let startedAt = 0;
 /* ---------------------------------------------------------------- live readings */
 
 interface Meter {
-  key: 'yaw' | 'pitch' | 'nose' | 'down' | 'side' | 'mouth';
+  key: 'yaw' | 'pitch' | 'nose' | 'down' | 'side' | 'mouth' | 'phone';
   label: string;
   unit: string;
   max: number;
@@ -62,6 +63,7 @@ function meters(p: CameraProctor): Meter[] {
     { key: 'down', label: 'Eyes down', unit: '', max: 1, limit: L.gazeDown, abs: false },
     { key: 'side', label: 'Eyes to the side', unit: '', max: 1, limit: L.gazeSide, abs: false },
     { key: 'mouth', label: 'Mouth movement', unit: '', max: 0.3, limit: L.talkSpread, abs: false },
+    { key: 'phone', label: 'Phone score', unit: '', max: 1, limit: L.phoneWeak, abs: false },
   ];
 }
 
@@ -81,7 +83,7 @@ function buildMeters(p: CameraProctor) {
 
 function showMeters(p: CameraProctor, s: LiveState) {
   for (const m of meters(p)) {
-    const raw = m.key === 'mouth' ? s.mouth : s.offsets?.[m.key];
+    const raw = m.key === 'mouth' ? s.mouth : m.key === 'phone' ? s.phoneScore : s.offsets?.[m.key];
     const v = raw === undefined ? null : m.abs ? Math.abs(raw) : raw;
     $(`m-${m.key}-v`).textContent = v === null ? '-' : m.unit ? `${v.toFixed(0)}${m.unit}` : v.toFixed(2);
     const bar = $(`m-${m.key}-bar`);
@@ -105,6 +107,7 @@ function showState(s: LiveState, faces: number) {
   badge.textContent = s.status === 'calibrating' ? `Calibrating ${Math.round(s.calibration * 100)}%` : `${STATUS_TEXT[s.status]}${secs}`;
   badge.className = `badge ${s.status}${s.phone ? ' phone' : ''}`;
   if (s.phone) badge.textContent += ' | phone seen';
+  if (s.hand) badge.textContent += ' | hand up';
   if (s.talking) badge.textContent += ' | talking?';
   if (s.glances) badge.textContent += ` | ${s.glances} glance${s.glances === 1 ? '' : 's'} down this minute`;
   $('calib').hidden = s.status !== 'calibrating';
@@ -131,15 +134,18 @@ function draw(info: FrameInfo) {
     });
   }
   if (info.phones) lastPhones = info.phones;
+  if (info.hands) lastHands = info.hands;
   const k = w / info.input.width; // phone boxes are in the pixels of the frame the model saw
-  for (const d of lastPhones) {
-    const b = d.boundingBox;
-    if (!b) continue;
-    ctx.strokeStyle = '#ffb020';
+  for (const p of lastPhones) {
+    const b = p.box;
+    ctx.strokeStyle = p.score >= 0.25 ? '#ffb020' : 'rgba(255, 176, 32, 0.45)';
     ctx.lineWidth = 3;
     ctx.strokeRect(b.originX * k, b.originY * k, b.width * k, b.height * k);
   }
+  ctx.fillStyle = 'rgba(120, 170, 255, 0.9)';
+  for (const pts of lastHands) for (const p of pts) ctx.fillRect(p.x * w - 2, p.y * h - 2, 4, 4);
 }
+let lastHands: NonNullable<FrameInfo['hands']> = [];
 let lastPhones: NonNullable<FrameInfo['phones']> = [];
 
 /* ---------------------------------------------------------------- events and risk */
@@ -210,6 +216,7 @@ startBtn.addEventListener('click', async () => {
   events = [];
   frames = [];
   lastPhones = [];
+  lastHands = [];
   $('events').replaceChildren();
   $('count').textContent = '';
   startedAt = Date.now();

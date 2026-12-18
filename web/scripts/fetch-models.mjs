@@ -3,6 +3,7 @@
 //   face_landmarker.task       face points, head pose and eye blendshapes (Apache 2.0)
 //   efficientdet_lite2.tflite  object detector with a "cell phone" class, the default (Apache 2.0)
 //   efficientdet_lite0.tflite  the same, smaller and faster: the fallback
+//   hand_landmarker.task       hands held up in view (Apache 2.0)
 import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ const MODELS = {
   'face_landmarker.task': 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
   'efficientdet_lite2.tflite': 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/int8/1/efficientdet_lite2.tflite',
   'efficientdet_lite0.tflite': 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite',
+  'hand_landmarker.task': 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
 };
 
 await mkdir(join(out, 'wasm'), { recursive: true });

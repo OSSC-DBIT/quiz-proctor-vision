@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "about": "Hand-written cheating-risk trees (not trained), set from published research: see RESEARCH.md. Every split sends a higher value to the riskier side, so more suspicious behaviour never lowers the score. Tune on labelled attempts.",
   "combine": {
     "mean_weight": 0.4,
@@ -22,7 +22,8 @@
     "longest_away_s": "longest single absence, in seconds",
     "offline_seconds": "seconds without a connection",
     "slow_correct_hard": "hard questions answered correctly after an unusually long pause",
-    "poor_light_seconds": "seconds the light was too poor to check (dark, or backlit)"
+    "poor_light_seconds": "seconds the light was too poor to check (dark, or backlit)",
+    "hand_up_events": "times a hand was held up in view for 2 s or more"
   },
   "trees": {
     "presence": {
@@ -47,36 +48,44 @@
             "note": "a phone was seen once"
           },
           "no": {
-            "feature": "multi_face_events",
-            "threshold": 1,
+            "feature": "hand_up_events",
+            "threshold": 3,
             "yes": {
-              "value": 0.6,
-              "note": "another person was in view once"
+              "value": 0.72,
+              "note": "a hand was held up in view 3 or more times (holding something?)"
             },
             "no": {
-              "feature": "talking_seconds",
-              "threshold": 20,
+              "feature": "multi_face_events",
+              "threshold": 1,
               "yes": {
-                "value": 0.5,
-                "note": "the mouth moved as if talking for over 20 s"
+                "value": 0.6,
+                "note": "another person was in view once"
               },
               "no": {
-                "feature": "no_face_seconds",
-                "threshold": 60,
+                "feature": "talking_seconds",
+                "threshold": 20,
                 "yes": {
-                  "value": 0.45,
-                  "note": "out of the camera's view for over a minute"
+                  "value": 0.5,
+                  "note": "the mouth moved as if talking for over 20 s"
                 },
                 "no": {
-                  "feature": "poor_light_seconds",
-                  "threshold": 120,
+                  "feature": "no_face_seconds",
+                  "threshold": 60,
                   "yes": {
-                    "value": 0.4,
-                    "note": "the light was too poor to check for over 2 minutes (dark, or a window behind)"
+                    "value": 0.45,
+                    "note": "out of the camera's view for over a minute"
                   },
                   "no": {
-                    "value": 0.03,
-                    "note": "nobody and nothing else in view"
+                    "feature": "poor_light_seconds",
+                    "threshold": 120,
+                    "yes": {
+                      "value": 0.4,
+                      "note": "the light was too poor to check for over 2 minutes (dark, or a window behind)"
+                    },
+                    "no": {
+                      "value": 0.03,
+                      "note": "nobody and nothing else in view"
+                    }
                   }
                 }
               }

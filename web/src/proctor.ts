@@ -16,8 +16,9 @@
  * sees it. Where the browser allows it (mostly Chrome on Android), the camera's exposure is also
  * steered toward the face. See lighting.ts and RESEARCH.md.
  */
-import type { Detection, FaceLandmarker, FaceLandmarkerResult, NormalizedLandmark, ObjectDetector } from '@mediapipe/tasks-vision';
+import type { Detection, FaceLandmarker, FaceLandmarkerResult, HandLandmarker, NormalizedLandmark, ObjectDetector } from '@mediapipe/tasks-vision';
 import { type Box, type Enhancement, type Light, type LightStats, boxFromPoints, centreBox, classify, enhance, enhancementFor, measure } from './lighting';
+import { type PhoneHit, type PlainBox, phoneCrops, phoneScore, toFrame } from './tiles';
 import { type CamEvent, type Frame, type Limits, type LiveState, SignalTracker, gazeFromBlendshapes, noseFromLandmarks, poseFromMatrix } from './signals';
 
 export type ProctorStatus = 'idle' | 'starting' | 'running' | 'denied' | 'unsupported' | 'error' | 'stopped';
@@ -38,8 +39,10 @@ export interface FrameInfo {
   state: LiveState;
   /** face points of every face, for drawing (0..1 of the frame) */
   faces: NormalizedLandmark[][];
-  /** phones found on this frame, when the detector ran (pixels of `input`) */
-  phones: Detection[] | null;
+  /** phones found on this frame, when the detector ran (pixels of `input`), with their phone score */
+  phones: PhoneHit[] | null;
+  /** hands found on this frame, when the hand model ran (0..1 of the frame) */
+  hands: NormalizedLandmark[][] | null;
   /** the size of the frame the models saw */
   input: { width: number; height: number };
   light: LightInfo;
@@ -54,6 +57,10 @@ export interface ProctorOptions {
   phoneEveryMs?: number;
   /** turn the phone detector off */
   detectPhones?: boolean;
+  /** also check two zoomed crops beside the face, where phones are held (default true) */
+  phoneCrops?: boolean;
+  /** run the hand model: a hand held up counts, and makes weaker phone sightings count (default true) */
+  detectHands?: boolean;
   /**
    * 'lite2' (default) is the more accurate detector (COCO mAP 33.97 against 25.69) at about
    * 71 ms a check in MediaPipe's CPU benchmark; 'lite0' is faster for very old devices. A missing lite2 file
@@ -81,7 +88,7 @@ export const isAppleTouch = (): boolean =>
 
 export class CameraProctor {
   readonly tracker: SignalTracker;
-  private opts: Required<Pick<ProctorOptions, 'assetBase' | 'faceEveryMs' | 'phoneEveryMs' | 'detectPhones' | 'delegate' | 'phoneModel' | 'enhance' | 'faceExposure'>> & ProctorOptions;
+  private opts: Required<Pick<ProctorOptions, 'assetBase' | 'faceEveryMs' | 'phoneEveryMs' | 'detectPhones' | 'delegate' | 'phoneModel' | 'enhance' | 'faceExposure' | 'phoneCrops' | 'detectHands'>> & ProctorOptions;
   private status: ProctorStatus = 'idle';
   private stream: MediaStream | null = null;
   private ownStream = false;
@@ -89,6 +96,8 @@ export class CameraProctor {
   private ownVideo = false;
   private face: FaceLandmarker | null = null;
   private phone: ObjectDetector | null = null;
+  private hand: HandLandmarker | null = null;
+  private tile: HTMLCanvasElement | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastPhoneAt = -Infinity;
   private phoneModelUsed: string | null = null;
@@ -103,7 +112,7 @@ export class CameraProctor {
   private readonly onVisibility = () => this.visibilityChanged();
 
   constructor(opts: ProctorOptions = {}) {
-    this.opts = { assetBase: '/mediapipe', faceEveryMs: 500, phoneEveryMs: 1000, detectPhones: true, delegate: 'auto', phoneModel: 'lite2', enhance: 'auto', faceExposure: true, ...opts };
+    this.opts = { assetBase: '/mediapipe', faceEveryMs: 500, phoneEveryMs: 1000, detectPhones: true, delegate: 'auto', phoneModel: 'lite2', enhance: 'auto', faceExposure: true, phoneCrops: true, detectHands: true, ...opts };
     this.tracker = new SignalTracker(opts.limits);
   }
 
@@ -176,7 +185,8 @@ export class CameraProctor {
       // stopped while the models were loading: free what arrived late
       this.face?.close();
       this.phone?.close();
-      this.face = this.phone = null;
+      this.hand?.close();
+      this.face = this.phone = this.hand = null;
       return this.status;
     }
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -193,7 +203,8 @@ export class CameraProctor {
     this.emit(this.tracker.flush(Date.now()));
     this.face?.close();
     this.phone?.close();
-    this.face = this.phone = null;
+    this.hand?.close();
+    this.face = this.phone = this.hand = null;
     if (this.ownStream) this.stream?.getTracks().forEach((t) => t.stop());
     if (this.ownVideo) this.video?.remove();
     this.stream = null;
@@ -205,7 +216,7 @@ export class CameraProctor {
   }
 
   private async loadModels() {
-    const { FilesetResolver, FaceLandmarker, ObjectDetector } = await import('@mediapipe/tasks-vision');
+    const { FilesetResolver, FaceLandmarker, HandLandmarker, ObjectDetector } = await import('@mediapipe/tasks-vision');
     const files = await FilesetResolver.forVisionTasks(`${this.opts.assetBase}/wasm`);
     const order: ('GPU' | 'CPU')[] = this.opts.delegate === 'auto' ? (isAppleTouch() ? ['CPU'] : ['GPU', 'CPU']) : [this.opts.delegate];
     const make = async <T>(fn: (d: 'GPU' | 'CPU') => Promise<T>): Promise<T> => {
@@ -235,9 +246,9 @@ export class CameraProctor {
           ObjectDetector.createFromOptions(files, {
             baseOptions: { modelAssetPath: `${this.opts.assetBase}/${model}.tflite`, delegate },
             runningMode: 'VIDEO',
-            categoryAllowlist: ['cell phone'],
-            scoreThreshold: 0.25,
-            maxResults: 3,
+            categoryAllowlist: ['cell phone', 'remote'],
+            scoreThreshold: 0.08,
+            maxResults: 5,
           }),
         );
       const models = this.opts.phoneModel === 'lite0' ? ['efficientdet_lite0'] : ['efficientdet_lite2', 'efficientdet_lite0'];
@@ -249,6 +260,17 @@ export class CameraProctor {
           break;
         }
       }
+    }
+    if (this.opts.detectHands) {
+      this.hand = await make((delegate) =>
+        HandLandmarker.createFromOptions(files, {
+          baseOptions: { modelAssetPath: `${this.opts.assetBase}/hand_landmarker.task`, delegate },
+          runningMode: 'VIDEO',
+          numHands: 2,
+          minHandDetectionConfidence: 0.35,
+          minHandPresenceConfidence: 0.35,
+        }),
+      ).catch(() => null);
     }
   }
 
@@ -307,11 +329,22 @@ export class CameraProctor {
     if (points) frame.nose = noseFromLandmarks(points);
     this.lastBox = points ? boxFromPoints(points, W, H) : null;
 
-    let phones: Detection[] | null = null;
-    if (this.phone && frame.t - this.lastPhoneAt >= this.opts.phoneEveryMs) {
+    let phones: PhoneHit[] | null = null;
+    let hands: FrameInfo['hands'] = null;
+    if ((this.phone || this.hand) && frame.t - this.lastPhoneAt >= this.opts.phoneEveryMs) {
       this.lastPhoneAt = frame.t;
-      phones = this.phone.detectForVideo(this.work, next()).detections;
-      frame.phone = Math.max(0, ...phones.map((d) => d.categories[0]?.score ?? 0));
+      if (this.phone) {
+        phones = this.findPhones(this.phone, this.work, W, H, next);
+        frame.phone = Math.max(0, ...phones.map((p) => p.score));
+      }
+      if (this.hand) {
+        hands = this.hand.detectForVideo(this.work, next()).landmarks;
+        // a hand counts when a real part of it is in view, not just fingertips at the bottom edge
+        frame.hands = hands.filter((pts) => {
+          const ys = pts.map((p) => p.y);
+          return Math.min(...ys) < 0.85 && Math.max(...ys) - Math.min(...ys) > 0.08;
+        }).length;
+      }
     }
     this.steerExposure(light, W, H);
     this.emit(this.tracker.push(frame));
@@ -320,9 +353,36 @@ export class CameraProctor {
       state: this.tracker.state,
       faces: r.faceLandmarks,
       phones,
+      hands,
       input: { width: W, height: H },
       light: { light, stats, enhancement: kind, exposure: this.exposure },
     });
+  }
+
+  /** The phone detector on the whole frame and on two zoomed crops beside the face; boxes in frame pixels. */
+  private findPhones(detector: ObjectDetector, work: HTMLCanvasElement, W: number, H: number, next: () => number): PhoneHit[] {
+    const found: PhoneHit[] = [];
+    const add = (dets: Detection[], map: (b: PlainBox) => PlainBox) => {
+      for (const d of dets) {
+        const score = phoneScore(d.categories);
+        if (d.boundingBox && score > 0) found.push({ box: map(d.boundingBox), score });
+      }
+    };
+    add(detector.detectForVideo(work, next()).detections, (b) => ({ originX: b.originX, originY: b.originY, width: b.width, height: b.height }));
+    if (this.opts.phoneCrops) {
+      this.tile ??= document.createElement('canvas');
+      const tctx = this.tile.getContext('2d');
+      if (tctx) {
+        for (const crop of phoneCrops(W, H)) {
+          const scale = Math.min(2, W / crop.w); // zoom the crop up to the frame's width
+          this.tile.width = Math.round(crop.w * scale);
+          this.tile.height = Math.round(crop.h * scale);
+          tctx.drawImage(work, crop.x, crop.y, crop.w, crop.h, 0, 0, this.tile.width, this.tile.height);
+          add(detector.detectForVideo(this.tile, next()).detections, (b) => toFrame(b, crop, scale));
+        }
+      }
+    }
+    return found;
   }
 
   /** Reads what the camera lets a page control (Image Capture constraints; mostly Chrome on Android). */

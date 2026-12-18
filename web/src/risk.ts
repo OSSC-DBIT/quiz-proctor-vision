@@ -102,6 +102,7 @@ export function cameraFeatures(events: readonly QuizEvent[], minutes: number): F
     phone_seen: count('cam_phone'),
     multi_face_events: count('cam_faces'),
     talking_seconds: seconds('cam_talking'),
+    hand_up_events: count('cam_hand'),
     no_face_seconds: seconds('cam_no_face'),
     poor_light_seconds: seconds('cam_poor_light'),
     look_down_per_30m: per30(lookDowns),

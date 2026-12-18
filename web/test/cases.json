@@ -26,6 +26,13 @@
     "band": "ok"
   },
   {
+    "name": "hand up once (scratching, resting)",
+    "x": {
+      "hand_up_events": 1
+    },
+    "band": "ok"
+  },
+  {
     "name": "sat in the dark for 5 minutes",
     "x": {
       "poor_light_seconds": 300
@@ -54,6 +61,13 @@
       "look_down_per_30m": 4
     },
     "band": "worth_a_look"
+  },
+  {
+    "name": "hand held up 3 times",
+    "x": {
+      "hand_up_events": 3
+    },
+    "band": "review_first"
   },
   {
     "name": "one burst of glances down",

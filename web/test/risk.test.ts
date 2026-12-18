@@ -7,6 +7,7 @@ const TOPS: Record<string, number> = {
   phone_seen: 4,
   multi_face_events: 4,
   talking_seconds: 60,
+  hand_up_events: 6,
   no_face_seconds: 300,
   poor_light_seconds: 900,
   look_down_per_30m: 20,

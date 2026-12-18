@@ -21,6 +21,7 @@ const LABEL: Record<string, string> = {
   cam_glances: 'Burst of glances down in one minute',
   cam_talking: 'Mouth moving as if talking',
   cam_poor_light: 'Lighting too poor to check',
+  cam_hand: 'Hand held up in view',
   cam_look_away: 'Turned away from the screen',
   cam_no_face: 'No face in view',
   cam_faces: 'Another face in view',
@@ -42,6 +43,8 @@ const STATUS_TEXT: Record<Status, string> = {
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+/** quiz.html?debug shows the live phone score in the status badge */
+const DEBUG = new URLSearchParams(location.search).has('debug');
 const ASSETS = `${import.meta.env.BASE_URL}mediapipe`.replace(/\/{2,}/g, '/');
 
 type Phase = 'intro' | 'calibrate' | 'quiz' | 'results';
@@ -172,8 +175,9 @@ $('begin').addEventListener('click', () => {
         if (proctor?.tracker.calibrated) startQuiz();
       } else if (phase === 'quiz') {
         const dot = $('q-status');
-        dot.textContent = state.phone ? 'Phone in view' : STATUS_TEXT[state.status];
-        dot.className = `dot ${state.phone ? 'phone' : state.status}`;
+        dot.textContent = state.phone ? 'Phone in view' : state.hand ? 'Hand in view' : STATUS_TEXT[state.status];
+        if (DEBUG) dot.textContent += ` | phone ${state.phoneScore.toFixed(2)}`;
+        dot.className = `dot ${state.phone || state.hand ? 'phone' : state.status}`;
       }
     },
   });

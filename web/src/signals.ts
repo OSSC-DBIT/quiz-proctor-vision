@@ -45,6 +45,10 @@ export interface Limits {
   phoneStrong: number;
   /** weaker sightings count when seen in `phoneHits` of the last `phoneWindow` checks */
   phoneWeak: number;
+  /** with a hand held up in view, an even weaker sighting counts as a weak one */
+  phoneWithHand: number;
+  /** a hand held up in view counts from this long */
+  handMs: number;
   phoneHits: number;
   phoneWindow: number;
   /** mouth movement (jawOpen spread) over `talkWindowMs` that looks like talking */
@@ -73,8 +77,10 @@ export const DEFAULT_LIMITS: Limits = {
   noFaceMs: 3000,
   multiFaceMs: 1000,
   cooldownMs: 15_000,
-  phoneStrong: 0.6,
-  phoneWeak: 0.35,
+  phoneStrong: 0.45,
+  phoneWeak: 0.25,
+  phoneWithHand: 0.1,
+  handMs: 2000,
   phoneHits: 2,
   phoneWindow: 3,
   talkSpread: 0.08,
@@ -85,7 +91,7 @@ export const DEFAULT_LIMITS: Limits = {
   calibrationFrames: 5,
 };
 
-export type CamKind = 'cam_look_down' | 'cam_glances' | 'cam_look_away' | 'cam_no_face' | 'cam_faces' | 'cam_phone' | 'cam_talking' | 'cam_poor_light' | 'cam_off';
+export type CamKind = 'cam_look_down' | 'cam_glances' | 'cam_look_away' | 'cam_no_face' | 'cam_faces' | 'cam_phone' | 'cam_talking' | 'cam_hand' | 'cam_poor_light' | 'cam_off';
 
 export interface CamEvent {
   kind: CamKind;
@@ -111,6 +117,8 @@ export interface Frame {
   jaw?: number;
   /** best phone score when the detector ran on this frame; undefined when it did not */
   phone?: number;
+  /** hands held up in view, when the hand model ran on this frame; undefined when it did not */
+  hands?: number;
   /** the frame's lighting (see lighting.ts); undefined is treated as good */
   light?: Light;
 }
@@ -125,6 +133,10 @@ export interface LiveState {
   offsets: { yaw: number; pitch: number; nose: number; down: number; side: number } | null;
   /** a phone was seen in the last check */
   phone: boolean;
+  /** the last phone score (0..1) */
+  phoneScore: number;
+  /** a hand is held up in view */
+  hand: boolean;
   /** the mouth is moving as if talking */
   talking: boolean;
   /** jawOpen spread over the talk window */
@@ -199,9 +211,12 @@ export class SignalTracker {
   private lastFacesEvent = -Infinity;
   private lastPhoneEvent = -Infinity;
   private lastGlanceEvent = -Infinity;
-  private phoneChecks: number[] = [];
+  private phoneChecks: boolean[] = [];
+  private lastPhoneScore = 0;
+  private handsUp = 0;
+  private handStart: number | null = null;
   private jaw: { t: number; v: number }[] = [];
-  private live: LiveState = { status: 'calibrating', calibration: 0, offsets: null, phone: false, talking: false, mouth: 0, glances: 0, poorLight: false, episodeMs: 0 };
+  private live: LiveState = { status: 'calibrating', calibration: 0, offsets: null, phone: false, phoneScore: 0, hand: false, talking: false, mouth: 0, glances: 0, poorLight: false, episodeMs: 0 };
 
   constructor(limits: Partial<Limits> = {}) {
     this.limits = { ...DEFAULT_LIMITS, ...limits };
@@ -285,14 +300,24 @@ export class SignalTracker {
       this.endTalk(f.t, out);
     }
 
-    // a phone in view: one strong sighting, or weaker ones in `phoneHits` of `phoneWindow` checks
+    // hands held up in view (the hand model runs with the phone checks; its answer holds between them)
+    if (f.hands !== undefined) {
+      this.handsUp = f.hands;
+      if (f.hands > 0) this.handStart ??= f.t;
+      else this.endHand(f.t, out);
+    }
+
+    // a phone in view: one strong sighting, or weaker ones in `phoneHits` of `phoneWindow` checks;
+    // with a hand held up, an even weaker score counts as a weaker sighting
     let phoneNow = this.live.phone;
     if (f.phone !== undefined) {
-      phoneNow = f.phone >= L.phoneWeak;
-      this.phoneChecks = [...this.phoneChecks, f.phone].slice(-L.phoneWindow);
-      const weakHits = this.phoneChecks.filter((s) => s >= L.phoneWeak).length;
+      this.lastPhoneScore = f.phone;
+      const weak = f.phone >= L.phoneWeak || (this.handsUp > 0 && f.phone >= L.phoneWithHand);
+      phoneNow = weak;
+      this.phoneChecks = [...this.phoneChecks, weak].slice(-L.phoneWindow);
+      const weakHits = this.phoneChecks.filter(Boolean).length;
       if ((f.phone >= L.phoneStrong || weakHits >= L.phoneHits) && f.t - this.lastPhoneEvent >= L.cooldownMs) {
-        out.push({ kind: 'cam_phone', at: f.t, meta: { score: Math.round(Math.max(...this.phoneChecks) * 100) / 100 } });
+        out.push({ kind: 'cam_phone', at: f.t, meta: { score: Math.round(f.phone * 100) / 100, hand: this.handsUp > 0 ? 1 : 0 } });
         this.lastPhoneEvent = f.t;
         this.phoneChecks = [];
       }
@@ -310,6 +335,7 @@ export class SignalTracker {
     this.endNoFace(t, out);
     this.endTalk(t, out);
     this.endPoorLight(t, out);
+    this.endHand(t, out);
     this.multiStart = null;
     this.jaw = [];
     return out;
@@ -335,7 +361,7 @@ export class SignalTracker {
       status = 'looking_away';
       episodeMs = f.t - this.awayStart;
     }
-    return { status, calibration, offsets, phone, talking: this.talkStart !== null, mouth: this.mouthSpread(), glances: this.glanceTimes.length, poorLight: poor, episodeMs };
+    return { status, calibration, offsets, phone, phoneScore: this.lastPhoneScore, hand: this.handsUp > 0, talking: this.talkStart !== null, mouth: this.mouthSpread(), glances: this.glanceTimes.length, poorLight: poor, episodeMs };
   }
 
   /** Down: the eyes drop below their calibrated level, or the head tilts down. */
@@ -348,6 +374,13 @@ export class SignalTracker {
   private isAway(o: Offsets, eyes: boolean): boolean {
     const L = this.limits;
     return Math.abs(o.yaw) > L.yawDeg || (eyes && o.side > L.gazeSide) || (Math.abs(o.pitch) > L.pitchUpDeg && o.nose < 0);
+  }
+
+  private endHand(t: number, out: CamEvent[]) {
+    if (this.handStart !== null && t - this.handStart >= this.limits.handMs) {
+      out.push({ kind: 'cam_hand', at: this.handStart, meta: { ms: t - this.handStart } });
+    }
+    this.handStart = null;
   }
 
   private endPoorLight(t: number, out: CamEvent[]) {

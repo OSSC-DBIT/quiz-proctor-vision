@@ -28,6 +28,10 @@ A published MediaPipe and YOLOv8 proctoring build flags head turns beyond 40 deg
 EfficientDet-Lite2 scores 33.97% mAP on COCO against 25.69% for Lite0 (TensorFlow Lite Model Maker benchmarks), at about 71 ms per check for the int8 model against 29 ms in MediaPipe's CPU benchmark. At one check a second that is affordable, so Lite2 is the default and Lite0 the fallback. AutoOEP's fine-tuned phone class reached 84% recall, a sign that a model trained on exam footage would do better still.
 *So:* the detector reports anything above 0.25; one sighting at 0.6 or more counts at once, weaker ones (0.35 or more) count in 2 of 3 checks, and the same phone can count again after 15 s.
 
+**A phone held toward the camera is the hard case.**
+A first test on a real phone showed the detector missing a phone held up beside the face: its back was toward the camera, it was cut off at the frame edge and half covered by a hand. General detectors trained on everyday photos (COCO) do worst on small, cut-off and partly hidden objects, and this is exactly how a phone is held to read from it.
+*So:* the detector also runs on two crops beside the face, zoomed up to 2 times, and boxes are mapped back to the frame; thresholds are low (0.45 once, 0.25 twice in three checks); "remote", a common confusion for phones, counts at 70%; and MediaPipe's hand model adds a separate signal: a hand held up in view for 2 s is recorded, and while a hand is up a phone score of only 0.1 counts. The real fix is a detector fine-tuned on phones held toward webcams (backs, edges, hands), trained on frames from the mock quiz; AutoOEP's fine-tuned phone class reached 84% recall. That is part of the paper plan.
+
 **Talking is the mouth moving, not the mouth open.**
 Speaking moves the jaw several times a second; a yawn or an open mouth does not. The jawOpen score's spread over 5 s (0.08 or more, with at least 6 samples, hence the 0.5 s check interval) marks talking from 3 s.
 

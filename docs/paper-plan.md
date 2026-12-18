@@ -73,7 +73,8 @@ Honest sessions matter most: they measure false flags.
 | calibrated limits / fixed angles (e.g. 40 degrees) | RQ3 |
 | down-strict, up-ignored / any direction | RQ3: thinking students |
 | glance bursts on / off | RQ1: second phone below the desk |
-| EfficientDet-Lite0 / Lite2 | RQ1, RQ4 |
+| EfficientDet-Lite0 / Lite2; whole frame only / plus zoomed crops; with / without the hand cue | RQ1, RQ4: catching phones held beside the face |
+| COCO detector / a detector fine-tuned on our phone frames (MediaPipe Model Maker) | RQ1: the phone class on exam-style views (backs, edges, hands) |
 | hand-written trees / random forest / TabPFN v2 trained on our labels (cross-validated by participant) | whether learning beats the hand-written rules |
 
 **Statistics:** McNemar's test for paired detection results, bootstrap 95% confidence intervals, and a mixed-effects logistic regression (participant as random effect) for lighting and skin-tone effects on false flags.

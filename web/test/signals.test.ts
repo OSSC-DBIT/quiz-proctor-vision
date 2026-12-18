@@ -131,15 +131,34 @@ describe('people, phones and talking', () => {
 
   it('counts one strong phone sighting at once, weak ones in 2 of 3 checks', () => {
     const tr = calibrated();
-    expect(tr.push(still(10_000, { phone: 0.72 }))).toEqual([{ kind: 'cam_phone', at: 10_000, meta: { score: 0.72 } }]);
+    expect(tr.push(still(10_000, { phone: 0.5 }))).toEqual([{ kind: 'cam_phone', at: 10_000, meta: { score: 0.5, hand: 0 } }]);
     const weak = calibrated();
-    expect(weak.push(still(10_000, { phone: 0.4 }))).toEqual([]);
+    expect(weak.push(still(10_000, { phone: 0.3 }))).toEqual([]);
     expect(weak.state.phone).toBe(true);
+    expect(weak.state.phoneScore).toBe(0.3);
     expect(weak.push(still(11_000, { phone: 0.1 }))).toEqual([]);
     expect(weak.push(still(11_500))).toEqual([]); // no check on this frame
-    expect(weak.push(still(12_000, { phone: 0.38 }))).toEqual([{ kind: 'cam_phone', at: 12_000, meta: { score: 0.4 } }]);
+    expect(weak.push(still(12_000, { phone: 0.27 }))).toEqual([{ kind: 'cam_phone', at: 12_000, meta: { score: 0.27, hand: 0 } }]);
     expect(weak.push(still(13_000, { phone: 0.9 }))).toEqual([]); // cooldown
     expect(weak.push(still(12_000 + DEFAULT_LIMITS.cooldownMs, { phone: 0.9 }))).toHaveLength(1);
+  });
+
+  it('counts a faint phone when a hand is held up, not without one', () => {
+    const noHand = calibrated();
+    for (const t of [10_000, 11_000, 12_000]) expect(noHand.push(still(t, { phone: 0.15, hands: 0 }))).toEqual([]);
+    const withHand = calibrated();
+    expect(withHand.push(still(10_000, { phone: 0.15, hands: 1 }))).toEqual([]);
+    expect(withHand.state.hand).toBe(true);
+    expect(withHand.push(still(11_000, { phone: 0.12, hands: 1 }))).toEqual([{ kind: 'cam_phone', at: 11_000, meta: { score: 0.12, hand: 1 } }]);
+  });
+
+  it('records a hand held up for 2 s or more', () => {
+    const tr = calibrated();
+    tr.push(still(10_000, { hands: 1 }));
+    expect(tr.push(still(11_000, { hands: 0 }))).toEqual([]); // 1 s: a scratch
+    tr.push(still(20_000, { hands: 2 }));
+    tr.push(still(21_000)); // no hand check on this frame: the hand is still up
+    expect(tr.push(still(22_500, { hands: 0 }))).toEqual([{ kind: 'cam_hand', at: 20_000, meta: { ms: 2500 } }]);
   });
 
   it('counts a moving mouth as talking from 3 s, not a still open mouth', () => {

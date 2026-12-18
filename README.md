@@ -15,7 +15,8 @@ Built by OSSC, Don Bosco Institute of Technology, for [OpenQZ](https://github.co
 | `cam_look_away` | head turned 20 degrees or eyes to one side for 3 s or more; looking up to think is never counted |
 | `cam_no_face` | no face in view for 3 s or more |
 | `cam_faces` | another face in view for 1 s |
-| `cam_phone` | a phone seen once with high confidence, or in 2 of the last 3 checks (EfficientDet-Lite2, one check a second) |
+| `cam_phone` | a phone seen once at 0.45 or more, or at 0.25 in 2 of the last 3 checks, or at only 0.1 while a hand is held up. Checked every second on the whole frame and on two zoomed crops beside the face, where a phone is held (EfficientDet-Lite2; "remote", the detector's usual confusion for a phone, counts at 70%) |
+| `cam_hand` | a hand held up in view for 2 s or more (MediaPipe Hand Landmarker); three times puts an attempt in "review first" |
 | `cam_talking` | the mouth moving as if talking for 3 s or more |
 | `cam_poor_light` | the light was too poor to check for 10 s or more (dark, or a window behind): recorded instead of "no face", so bad lighting is never blamed on the student |
 | `cam_off` | the camera stopped during the quiz |
@@ -39,7 +40,7 @@ The first seconds are a **calibration**: the student looks at the screen and tha
 
 | Example | What it shows |
 | --- | --- |
-| [Example quiz](web/quiz.html) | The student's side: consent, camera and calibration, 6 questions with a small camera preview, then marks, the risk score with its reasons and a timeline of everything recorded (camera, leaving the tab or app, leaving full screen). |
+| [Example quiz](web/quiz.html) (add `?debug` to see the live phone score) | The student's side: consent, camera and calibration, 6 questions with a small camera preview, then marks, the risk score with its reasons and a timeline of everything recorded (camera, leaving the tab or app, leaving full screen). |
 | [Detection screen](web/detection.html) | What the checks see, live: face points and phone boxes on the camera, status ("Looking away 2.4 s"), meters for head turn, tilt and eyes against their limits, the event log and the live risk score. |
 
 Things to try: turn your head or look at your lap for over 3 s, hold up a phone, have someone look over your shoulder, leave the camera's view, switch tabs during the quiz.
@@ -124,6 +125,7 @@ cd web && pnpm typecheck && pnpm test && pnpm build
 ## Models
 
 - [Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker): 478 face points, head pose matrix and 52 blendshapes (eye direction). Apache 2.0.
+- [Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker): hands in view. Apache 2.0.
 - [EfficientDet-Lite2](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) object detector, COCO classes ("cell phone"), the default; EfficientDet-Lite0 as the fallback. Apache 2.0.
 
 ## License
