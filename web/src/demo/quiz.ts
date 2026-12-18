@@ -150,9 +150,12 @@ $('begin').addEventListener('click', () => {
     video: $<HTMLVideoElement>('pip'),
     faceEveryMs: 500,
     phoneEveryMs: 1000,
+    // quiz.html?phone=cpu runs the phone detector on the CPU (int8 model), to compare with the GPU
+    phoneDelegate: new URLSearchParams(location.search).get('phone') === 'cpu' ? 'CPU' : 'auto',
     onEvent: record,
     onStatus: (s, detail) => {
       if (s === 'running') $('cal-msg').textContent = 'Keep looking at the screen...';
+      if (s === 'running' && DEBUG) $('cal-msg').textContent += ` (phone detector: ${proctor?.phoneDetector ?? 'not loaded'})`;
       if (s === 'denied' || s === 'unsupported' || s === 'error') {
         const why = s === 'denied' ? 'The camera was not allowed. Allow it for this site in the browser settings and try again.' : (detail ?? 'The camera could not be started.');
         if (phase === 'quiz') {
@@ -176,7 +179,7 @@ $('begin').addEventListener('click', () => {
       } else if (phase === 'quiz') {
         const dot = $('q-status');
         dot.textContent = state.phone ? 'Phone in view' : state.hand ? 'Hand in view' : STATUS_TEXT[state.status];
-        if (DEBUG) dot.textContent += ` | phone ${state.phoneScore.toFixed(2)}`;
+        if (DEBUG) dot.textContent += ` | phone ${proctor?.phoneDetector ? state.phoneScore.toFixed(2) : 'detector off'}`;
         dot.className = `dot ${state.phone || state.hand ? 'phone' : state.status}`;
       }
     },

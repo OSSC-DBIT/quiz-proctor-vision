@@ -57,6 +57,8 @@ export interface ProctorOptions {
   phoneEveryMs?: number;
   /** turn the phone detector off */
   detectPhones?: boolean;
+  /** where the phone detector runs: 'auto' (default) follows `delegate`; 'CPU' forces the int8 model */
+  phoneDelegate?: 'auto' | 'GPU' | 'CPU';
   /** also check two zoomed crops beside the face, where phones are held (default true) */
   phoneCrops?: boolean;
   /** run the hand model: a hand held up counts, and makes weaker phone sightings count (default true) */
@@ -129,7 +131,7 @@ export class CameraProctor {
     return this.work;
   }
 
-  /** Which phone detector loaded ('efficientdet_lite2', 'efficientdet_lite0'), or null. */
+  /** Which phone detector loaded and where, e.g. 'efficientdet_lite2 (GPU)', or null when none did. */
   get phoneDetector(): string | null {
     return this.phoneModelUsed;
   }
@@ -241,23 +243,26 @@ export class CameraProctor {
     );
     if (this.opts.detectPhones) {
       // Low threshold here: the tracker decides what counts (one strong or repeated weak sightings).
-      const detector = (model: string) =>
-        make((delegate) =>
-          ObjectDetector.createFromOptions(files, {
-            baseOptions: { modelAssetPath: `${this.opts.assetBase}/${model}.tflite`, delegate },
-            runningMode: 'VIDEO',
-            categoryAllowlist: ['cell phone', 'remote'],
-            scoreThreshold: 0.08,
-            maxResults: 5,
-          }),
-        );
+      // The int8 models do not run on the GPU (MediaPipe lists no GPU figure for them, and on some
+      // phones they load there and then find nothing), so the GPU gets the float16 file.
+      const detector = (model: string, delegate: 'GPU' | 'CPU') =>
+        ObjectDetector.createFromOptions(files, {
+          baseOptions: { modelAssetPath: `${this.opts.assetBase}/${model}${delegate === 'GPU' ? '_fp16' : ''}.tflite`, delegate },
+          runningMode: 'VIDEO',
+          categoryAllowlist: ['cell phone', 'remote'],
+          scoreThreshold: 0.08,
+          maxResults: 5,
+        });
       const models = this.opts.phoneModel === 'lite0' ? ['efficientdet_lite0'] : ['efficientdet_lite2', 'efficientdet_lite0'];
-      for (const model of models) {
-        // A missing phone model leaves the face checks working.
-        this.phone = await detector(model).catch(() => null);
-        if (this.phone) {
-          this.phoneModelUsed = model;
-          break;
+      const phoneOrder = this.opts.phoneDelegate && this.opts.phoneDelegate !== 'auto' ? [this.opts.phoneDelegate] : order;
+      outer: for (const model of models) {
+        for (const delegate of phoneOrder) {
+          // A missing phone model leaves the face checks working.
+          this.phone = await detector(model, delegate).catch(() => null);
+          if (this.phone) {
+            this.phoneModelUsed = `${model} (${delegate})`;
+            break outer;
+          }
         }
       }
     }

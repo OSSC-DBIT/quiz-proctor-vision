@@ -224,6 +224,7 @@ startBtn.addEventListener('click', async () => {
     assetBase: ASSETS,
     video,
     enhance: enhanceBox.checked ? 'auto' : 'off',
+    phoneDelegate: new URLSearchParams(location.search).get('phone') === 'cpu' ? 'CPU' : 'auto',
     faceEveryMs: Number(rate.value),
     phoneEveryMs: 1000,
     onEvent: addEvent,
@@ -243,7 +244,7 @@ startBtn.addEventListener('click', async () => {
   const s = await proctor.start();
   if (s !== 'running') setButtons(false);
   else {
-    $('r-model').textContent = proctor.phoneDetector?.replace('efficientdet_', 'EfficientDet-').replace('lite', 'Lite') ?? 'off';
+    $('r-model').textContent = proctor.phoneDetector?.replace('efficientdet_', 'EfficientDet-').replace('lite', 'Lite') ?? 'not loaded';
     showModelView(modelViewBox.checked);
   }
 });
