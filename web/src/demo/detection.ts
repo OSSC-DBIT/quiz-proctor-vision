@@ -18,10 +18,13 @@ const drawBox = $<HTMLInputElement>('draw');
 
 const ASSETS = `${import.meta.env.BASE_URL}mediapipe`.replace(/\/{2,}/g, '/');
 const LABEL: Record<CamEvent['kind'], string> = {
-  cam_look_away: 'Looked away',
+  cam_look_down: 'Looked down',
+  cam_glances: 'Burst of glances down',
+  cam_look_away: 'Turned away',
   cam_no_face: 'No face in view',
   cam_faces: 'Another face in view',
   cam_phone: 'Phone in view',
+  cam_talking: 'Mouth moving (talking?)',
   cam_off: 'Camera turned off',
 };
 
@@ -32,7 +35,7 @@ let startedAt = 0;
 /* ---------------------------------------------------------------- live readings */
 
 interface Meter {
-  key: 'yaw' | 'pitch' | 'down' | 'side';
+  key: 'yaw' | 'pitch' | 'nose' | 'down' | 'side' | 'mouth';
   label: string;
   unit: string;
   max: number;
@@ -44,9 +47,11 @@ function meters(p: CameraProctor): Meter[] {
   const L = p.tracker.limits;
   return [
     { key: 'yaw', label: 'Head turned', unit: ' deg', max: 60, limit: L.yawDeg, abs: true },
-    { key: 'pitch', label: 'Head tilted', unit: ' deg', max: 50, limit: L.pitchDeg, abs: true },
+    { key: 'pitch', label: 'Head tilted (down counts)', unit: ' deg', max: 50, limit: L.pitchDownDeg, abs: true },
+    { key: 'nose', label: 'Head lowered', unit: '', max: 0.3, limit: 0, abs: false },
     { key: 'down', label: 'Eyes down', unit: '', max: 1, limit: L.gazeDown, abs: false },
     { key: 'side', label: 'Eyes to the side', unit: '', max: 1, limit: L.gazeSide, abs: false },
+    { key: 'mouth', label: 'Mouth movement', unit: '', max: 0.3, limit: L.talkSpread, abs: false },
   ];
 }
 
@@ -66,7 +71,7 @@ function buildMeters(p: CameraProctor) {
 
 function showMeters(p: CameraProctor, s: LiveState) {
   for (const m of meters(p)) {
-    const raw = s.offsets?.[m.key];
+    const raw = m.key === 'mouth' ? s.mouth : s.offsets?.[m.key];
     const v = raw === undefined ? null : m.abs ? Math.abs(raw) : raw;
     $(`m-${m.key}-v`).textContent = v === null ? '-' : m.unit ? `${v.toFixed(0)}${m.unit}` : v.toFixed(2);
     const bar = $(`m-${m.key}-bar`);
@@ -78,7 +83,8 @@ function showMeters(p: CameraProctor, s: LiveState) {
 const STATUS_TEXT: Record<LiveState['status'], string> = {
   calibrating: 'Calibrating',
   ok: 'Looking at the screen',
-  looking_away: 'Looking away',
+  looking_down: 'Looking down',
+  looking_away: 'Turned away',
   no_face: 'No face in view',
   multi_face: 'More than one face',
 };
@@ -88,6 +94,8 @@ function showState(s: LiveState, faces: number) {
   badge.textContent = s.status === 'calibrating' ? `Calibrating ${Math.round(s.calibration * 100)}%` : `${STATUS_TEXT[s.status]}${secs}`;
   badge.className = `badge ${s.status}${s.phone ? ' phone' : ''}`;
   if (s.phone) badge.textContent += ' | phone seen';
+  if (s.talking) badge.textContent += ' | talking?';
+  if (s.glances) badge.textContent += ` | ${s.glances} glance${s.glances === 1 ? '' : 's'} down this minute`;
   $('calib').hidden = s.status !== 'calibrating';
   $('calib-bar').style.width = `${s.calibration * 100}%`;
   $('r-faces').textContent = String(faces);
@@ -209,6 +217,7 @@ startBtn.addEventListener('click', async () => {
   showRisk();
   const s = await proctor.start();
   if (s !== 'running') setButtons(false);
+  else $('r-model').textContent = proctor.phoneDetector?.replace('efficientdet_', 'EfficientDet-').replace('lite', 'Lite') ?? 'off';
 });
 
 stopBtn.addEventListener('click', () => {

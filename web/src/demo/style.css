@@ -573,3 +573,13 @@ button.big {
   gap: 1rem;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 }
+
+.readings dd.small {
+  font-size: 1rem;
+}
+
+.events li.cam_glances span,
+.events li.cam_look_down span {
+  color: var(--warn);
+  font-weight: 700;
+}

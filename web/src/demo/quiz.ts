@@ -16,7 +16,10 @@ const QUESTIONS = [
 ];
 
 const LABEL: Record<string, string> = {
-  cam_look_away: 'Looked away',
+  cam_look_down: 'Looked down',
+  cam_glances: 'Burst of glances down in one minute',
+  cam_talking: 'Mouth moving as if talking',
+  cam_look_away: 'Turned away from the screen',
   cam_no_face: 'No face in view',
   cam_faces: 'Another face in view',
   cam_phone: 'Phone in view',
@@ -29,7 +32,8 @@ const LABEL: Record<string, string> = {
 const STATUS_TEXT: Record<Status, string> = {
   calibrating: 'Calibrating',
   ok: 'Camera on',
-  looking_away: 'Looking away',
+  looking_down: 'Looking down',
+  looking_away: 'Turned away',
   no_face: 'No face in view',
   multi_face: 'More than one face',
 };
@@ -138,7 +142,7 @@ $('begin').addEventListener('click', () => {
     assetBase: ASSETS,
     video: $<HTMLVideoElement>('pip'),
     faceEveryMs: 500,
-    phoneEveryMs: 2000,
+    phoneEveryMs: 1000,
     onEvent: record,
     onStatus: (s, detail) => {
       if (s === 'running') $('cal-msg').textContent = 'Keep looking at the screen...';

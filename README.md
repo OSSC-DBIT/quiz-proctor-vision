@@ -10,13 +10,16 @@ Built by OSSC, Don Bosco Institute of Technology, for [OpenQZ](https://github.co
 
 | Event | When |
 | --- | --- |
-| `cam_look_away` | head turned or tilted, or eyes down or to the side, away from the student's own calibrated pose for over 3 s |
-| `cam_no_face` | no face in view for over 5 s |
-| `cam_faces` | two or more faces in view for over 1 s |
-| `cam_phone` | a phone seen in 2 of the last 3 checks (object detector, "cell phone" class) |
+| `cam_look_down` | eyes or head down (toward a lap or desk) for 2 s or more, measured from the student's own calibrated pose |
+| `cam_glances` | 4 or more glances down within one minute, even if each is short: the pattern of reading a second screen |
+| `cam_look_away` | head turned 20 degrees or eyes to one side for 3 s or more; looking up to think is never counted |
+| `cam_no_face` | no face in view for 3 s or more |
+| `cam_faces` | another face in view for 1 s |
+| `cam_phone` | a phone seen once with high confidence, or in 2 of the last 3 checks (EfficientDet-Lite2, one check a second) |
+| `cam_talking` | the mouth moving as if talking for 3 s or more |
 | `cam_off` | the camera stopped during the quiz |
 
-The first seconds are a **calibration**: the student looks at the screen and that pose becomes "normal". Phone users always look a little down, so every check is measured from the calibration, never from a fixed angle. All limits are in `web/src/signals.ts` (`DEFAULT_LIMITS`) and can be changed per quiz.
+The first seconds are a **calibration**: the student looks at the screen and that pose becomes "normal". Every limit is in `web/src/signals.ts` (`DEFAULT_LIMITS`), can be changed per quiz, and is explained with its sources in [RESEARCH.md](RESEARCH.md): why looking down is strict and looking up is not, where the 2-second and one-minute windows come from, and why Lite2.
 
 ## Examples
 
@@ -50,7 +53,7 @@ import { CameraProctor, explain, features } from 'quiz-proctor-vision';
 const events = [];
 const proctor = new CameraProctor({
   assetBase: '/mediapipe',          // where `pnpm models` put the files
-  faceEveryMs: 1000,                // one check a second keeps phones cool
+  faceEveryMs: 500,                 // enough to see a mouth move; 1000 keeps old phones cooler
   onEvent: (e) => {
     events.push(e);
     sendToYourServer(e);            // e.g. { kind: 'cam_look_away', at: 1734440000000, meta: { ms: 4200 } }
@@ -104,7 +107,7 @@ cd web && pnpm typecheck && pnpm test && pnpm build
 ## Models
 
 - [Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker): 478 face points, head pose matrix and 52 blendshapes (eye direction). Apache 2.0.
-- [EfficientDet-Lite0](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) object detector, COCO classes ("cell phone"). Apache 2.0.
+- [EfficientDet-Lite2](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) object detector, COCO classes ("cell phone"), the default; EfficientDet-Lite0 as the fallback. Apache 2.0.
 
 ## License
 

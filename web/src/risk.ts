@@ -94,13 +94,19 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 /** Camera features from camera events (other events are ignored). */
 export function cameraFeatures(events: readonly QuizEvent[], minutes: number): Features {
   const count = (k: string) => events.filter((e) => e.kind === k).length;
+  const seconds = (k: string) => round1(events.filter((e) => e.kind === k).reduce((s, e) => s + durationMs(e), 0) / 1000);
+  const per30 = (n: number) => Math.round(((n * 30) / Math.max(minutes, 1)) * 100) / 100;
+  const lookDowns = count('cam_look_down');
   const lookAways = count('cam_look_away');
-  const noFaceMs = events.filter((e) => e.kind === 'cam_no_face').reduce((s, e) => s + durationMs(e), 0);
   return {
     phone_seen: count('cam_phone'),
     multi_face_events: count('cam_faces'),
-    look_away_per_30m: Math.round(((lookAways * 30) / Math.max(minutes, 1)) * 100) / 100,
-    no_face_seconds: round1(noFaceMs / 1000),
+    talking_seconds: seconds('cam_talking'),
+    no_face_seconds: seconds('cam_no_face'),
+    look_down_per_30m: per30(lookDowns),
+    glance_bursts: count('cam_glances'),
+    look_away_per_30m: per30(lookAways),
+    look_downs: lookDowns,
     look_aways: lookAways,
     camera_off: count('cam_off'),
     minutes: round1(minutes),

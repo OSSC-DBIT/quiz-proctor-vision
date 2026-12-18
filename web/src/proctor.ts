@@ -12,7 +12,7 @@
  * still needs `'wasm-unsafe-eval'` in `script-src`.
  */
 import type { Detection, FaceLandmarker, FaceLandmarkerResult, NormalizedLandmark, ObjectDetector } from '@mediapipe/tasks-vision';
-import { type CamEvent, type Frame, type Limits, type LiveState, SignalTracker, gazeFromBlendshapes, poseFromMatrix } from './signals';
+import { type CamEvent, type Frame, type Limits, type LiveState, SignalTracker, gazeFromBlendshapes, noseFromLandmarks, poseFromMatrix } from './signals';
 
 export type ProctorStatus = 'idle' | 'starting' | 'running' | 'denied' | 'unsupported' | 'error' | 'stopped';
 
@@ -28,12 +28,18 @@ export interface FrameInfo {
 export interface ProctorOptions {
   /** where the `wasm/` folder and model files are served */
   assetBase?: string;
-  /** face check interval; 1000 ms keeps phones cool, the demo uses less to draw smoothly */
+  /** face check interval; 500 ms is enough to see a mouth moving, 1000 ms keeps old phones cooler */
   faceEveryMs?: number;
   /** phone check interval (the object detector is heavier) */
   phoneEveryMs?: number;
   /** turn the phone detector off */
   detectPhones?: boolean;
+  /**
+   * 'lite2' (default) is the more accurate detector (COCO mAP 33.97 against 25.69) at about
+   * 71 ms a check in MediaPipe's CPU benchmark; 'lite0' is faster for very old devices. A missing lite2 file
+   * falls back to lite0.
+   */
+  phoneModel?: 'lite2' | 'lite0';
   /** 'auto' uses the CPU on iPhone and iPad (Safari's GPU path has had bugs), else the GPU */
   delegate?: 'auto' | 'GPU' | 'CPU';
   limits?: Partial<Limits>;
@@ -51,7 +57,7 @@ export const isAppleTouch = (): boolean =>
 
 export class CameraProctor {
   readonly tracker: SignalTracker;
-  private opts: Required<Pick<ProctorOptions, 'assetBase' | 'faceEveryMs' | 'phoneEveryMs' | 'detectPhones' | 'delegate'>> & ProctorOptions;
+  private opts: Required<Pick<ProctorOptions, 'assetBase' | 'faceEveryMs' | 'phoneEveryMs' | 'detectPhones' | 'delegate' | 'phoneModel'>> & ProctorOptions;
   private status: ProctorStatus = 'idle';
   private stream: MediaStream | null = null;
   private ownStream = false;
@@ -61,12 +67,13 @@ export class CameraProctor {
   private phone: ObjectDetector | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastPhoneAt = -Infinity;
+  private phoneModelUsed: string | null = null;
   private lastTs = 0;
   private hidden = false;
   private readonly onVisibility = () => this.visibilityChanged();
 
   constructor(opts: ProctorOptions = {}) {
-    this.opts = { assetBase: '/mediapipe', faceEveryMs: 1000, phoneEveryMs: 3000, detectPhones: true, delegate: 'auto', ...opts };
+    this.opts = { assetBase: '/mediapipe', faceEveryMs: 500, phoneEveryMs: 1000, detectPhones: true, delegate: 'auto', phoneModel: 'lite2', ...opts };
     this.tracker = new SignalTracker(opts.limits);
   }
 
@@ -76,6 +83,11 @@ export class CameraProctor {
 
   get videoElement(): HTMLVideoElement | null {
     return this.video;
+  }
+
+  /** Which phone detector loaded ('efficientdet_lite2', 'efficientdet_lite0'), or null. */
+  get phoneDetector(): string | null {
+    return this.phoneModelUsed;
   }
 
   /** Ask for the camera, load the models and start checking. */
@@ -178,16 +190,26 @@ export class CameraProctor {
       }),
     );
     if (this.opts.detectPhones) {
-      // A missing phone model leaves the face checks working.
-      this.phone = await make((delegate) =>
-        ObjectDetector.createFromOptions(files, {
-          baseOptions: { modelAssetPath: `${this.opts.assetBase}/efficientdet_lite0.tflite`, delegate },
-          runningMode: 'VIDEO',
-          categoryAllowlist: ['cell phone'],
-          scoreThreshold: 0.3,
-          maxResults: 3,
-        }),
-      ).catch(() => null);
+      // Low threshold here: the tracker decides what counts (one strong or repeated weak sightings).
+      const detector = (model: string) =>
+        make((delegate) =>
+          ObjectDetector.createFromOptions(files, {
+            baseOptions: { modelAssetPath: `${this.opts.assetBase}/${model}.tflite`, delegate },
+            runningMode: 'VIDEO',
+            categoryAllowlist: ['cell phone'],
+            scoreThreshold: 0.25,
+            maxResults: 3,
+          }),
+        );
+      const models = this.opts.phoneModel === 'lite0' ? ['efficientdet_lite0'] : ['efficientdet_lite2', 'efficientdet_lite0'];
+      for (const model of models) {
+        // A missing phone model leaves the face checks working.
+        this.phone = await detector(model).catch(() => null);
+        if (this.phone) {
+          this.phoneModelUsed = model;
+          break;
+        }
+      }
     }
   }
 
@@ -213,6 +235,8 @@ export class CameraProctor {
     if (m) Object.assign(frame, poseFromMatrix(m));
     const cats = r.faceBlendshapes?.[0]?.categories;
     if (cats) Object.assign(frame, gazeFromBlendshapes(cats));
+    const points = r.faceLandmarks[0];
+    if (points) frame.nose = noseFromLandmarks(points);
 
     let phones: Detection[] | null = null;
     if (this.phone && frame.t - this.lastPhoneAt >= this.opts.phoneEveryMs) {

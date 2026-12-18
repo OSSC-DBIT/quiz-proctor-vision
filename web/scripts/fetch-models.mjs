@@ -1,7 +1,8 @@
 // Puts MediaPipe's runtime and models in public/mediapipe/, served from your own origin.
 //   wasm/                      copied from node_modules/@mediapipe/tasks-vision/wasm
 //   face_landmarker.task       face points, head pose and eye blendshapes (Apache 2.0)
-//   efficientdet_lite0.tflite  object detector with a "cell phone" class (Apache 2.0)
+//   efficientdet_lite2.tflite  object detector with a "cell phone" class, the default (Apache 2.0)
+//   efficientdet_lite0.tflite  the same, smaller and faster: the fallback
 import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,7 @@ const out = join(root, 'public', 'mediapipe');
 const wasmSrc = join(root, 'node_modules', '@mediapipe', 'tasks-vision', 'wasm');
 const MODELS = {
   'face_landmarker.task': 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+  'efficientdet_lite2.tflite': 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/int8/1/efficientdet_lite2.tflite',
   'efficientdet_lite0.tflite': 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite',
 };
 

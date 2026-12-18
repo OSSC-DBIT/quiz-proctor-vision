@@ -1,0 +1,60 @@
+# Why the limits and trees are set this way
+
+Every limit in `web/src/signals.ts` (`DEFAULT_LIMITS`) and every split in `web/src/trees.json` is a starting value taken from published work, then pushed toward catching more. None of it has been measured on our own students yet: run the mock quiz in the README, label the attempts and tune from there.
+
+## What the research says
+
+**Looking away to think is normal, and mostly upward or sideways, with the eyes.**
+In an eye-tracking study of memory retrieval (Servais et al., Acta Psychologica 2023), gaze aversion started within about a second of a question, lasted about 6 seconds on average, pointed in each person's own direction and was mostly not accompanied by head movement. Upward gaze aversion is the commonly reported form. Studies with children and adults (Doherty-Sneddon and colleagues) found that people look away more as questions get harder, and that it helps them answer.
+*So:* looking up is never an event; turns to the side need 3 s; eyes-only sideways glances need a high score (0.5). A single slow, correct answer is not suspicious on its own.
+
+**Using a phone or notes means looking down, in short repeated glances.**
+Road-safety guidelines (NHTSA visual-manual distraction guidelines, 2013) set 2 seconds as the upper limit for a single glance away to a device and also cap the total time away, because device use shows up as many short glances. Commercial proctoring vendors describe flagging hand and eye movements for phones used below the desk, out of the camera's view.
+*So:* looking down counts from 2 s (`lookDownMs`), and 4 glances down of 0.7 s or more within one minute (`glanceCount`, `glanceWindowMs`) is a burst (`cam_glances`), even when each glance is short.
+
+**Head-down is told apart from head-up by geometry, not by the matrix's signs.**
+The facial transformation matrix gives the size of a tilt; the nose tip's height between the eyes and the chin (in image rows) tells down from up. Down counts from 15 degrees off the calibrated pose; up only from 30.
+
+**Looking at time windows, not single frames, cuts false alarms.**
+AutoOEP (Naveen et al., 2025) compared a single-frame classifier with one that looks at a window of frames: false positives fell from 58 to 9 and recall rose from 80.5% to 98.4%. Every rule here needs an episode (seconds), a repeat (2 of 3 checks) or a window (one minute).
+
+**Gaze alone should not decide.**
+Duolingo's proctoring study warns that a gaze plot should not be used alone to decide that a test taker looked away, because people look at arbitrary spots while thinking. The score therefore only orders attempts for a person to review.
+
+**Fixed angles from other projects are looser.**
+A published MediaPipe and YOLOv8 proctoring build flags head turns beyond 40 degrees. Ours are 20 (side) and 15 (down) because they are measured from each student's own calibrated pose, not from the camera's axis.
+
+**A stronger phone detector.**
+EfficientDet-Lite2 scores 33.97% mAP on COCO against 25.69% for Lite0 (TensorFlow Lite Model Maker benchmarks), at about 71 ms per check for the int8 model against 29 ms in MediaPipe's CPU benchmark. At one check a second that is affordable, so Lite2 is the default and Lite0 the fallback. AutoOEP's fine-tuned phone class reached 84% recall, a sign that a model trained on exam footage would do better still.
+*So:* the detector reports anything above 0.25; one sighting at 0.6 or more counts at once, weaker ones (0.35 or more) count in 2 of 3 checks, and the same phone can count again after 15 s.
+
+**Talking is the mouth moving, not the mouth open.**
+Speaking moves the jaw several times a second; a yawn or an open mouth does not. The jawOpen score's spread over 5 s (0.08 or more, with at least 6 samples, hence the 0.5 s check interval) marks talking from 3 s.
+
+**How common cheating is.**
+A review of 19 studies (Newton and Essex, Journal of Academic Ethics 2023, 4,672 students) found 44.7% of students admitted cheating in online exams, and that this is likely under-reported. Strict defaults are reasonable; review by a person keeps them fair.
+
+## How the trees use it
+
+| Tree | Strongest signal | Weakest counted signal |
+| --- | --- | --- |
+| presence | a phone seen twice (0.95) | out of view for a minute (0.45) |
+| gaze | glance bursts in 2+ minutes with many looks down (0.9) | out of view for 20 s (0.3) |
+| leaving | left 4+ times, once for 30 s (0.9) | offline 2 minutes (0.25) |
+| answers | slow correct hard answers with glance bursts (0.85) | one slow correct hard answer (0.3) |
+
+The score is 0.4 x the trees' average + 0.6 x the strongest tree, so one strong signal is enough to reach "review first" (0.5). Typical attempts and their bands are in `web/test/cases.json`.
+
+## Sources
+
+- Servais, Préa, Hurter, Barbeau (2023). Why and when do you look away when trying to remember? Gaze aversion as a marker of the attentional switch to the internal world. *Acta Psychologica*. https://orbi.uliege.be/handle/2268/308572
+- Doherty-Sneddon, Phelps (2005). Gaze aversion: a response to cognitive or social difficulty? *Memory & Cognition*. https://pubmed.ncbi.nlm.nih.gov/16248336/
+- Doherty-Sneddon, Riby, Whittle (2012). Gaze aversion as a cognitive load management strategy. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3627297/
+- US DOT / NHTSA (2013). Visual-manual driver distraction guidelines. https://www.transportation.gov/briefing-room/us-dot-releases-guidelines-minimize-vehicle-distractions
+- Naveen et al. (2025). AutoOEP: a multi-modal framework for online exam proctoring. https://arxiv.org/abs/2509.10887
+- Duolingo (2024). AI-assisted gaze detection for proctoring online exams. https://arxiv.org/abs/2409.16923
+- CloudThat. Building an intelligent proctoring system with MediaPipe and YOLOv8. https://www.cloudthat.com/resources/blog/building-an-intelligent-proctoring-system-with-mediapipe-and-yolov8
+- Google. MediaPipe Object Detector (models and benchmarks). https://developers.google.com/edge/mediapipe/solutions/vision/object_detector
+- TensorFlow. Object detection with TensorFlow Lite Model Maker (EfficientDet-Lite accuracy). https://ai.google.dev/edge/lite/libraries/modify/object_detection
+- Newton, Essex (2023). How common is cheating in online exams and did it increase during the COVID-19 pandemic? *Journal of Academic Ethics*. https://link.springer.com/10.1007/s10805-023-09485-5
+- Janison. Common ways students cheat at online assessments. https://janison.com/resources/post/6-common-ways-students-cheat-at-online-assessments
